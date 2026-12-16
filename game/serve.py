@@ -1,7 +1,7 @@
 """Local static server for the game (correct MIME for .mjs/.wasm/.webp/.glb).
 
     python serve.py            -> http://127.0.0.1:8080
-Character models built from personal photos live in assets/chars (gitignored); this server
+Character models built from personal photos live in assets/chars; this server
 only listens on localhost.
 """
 import http.server

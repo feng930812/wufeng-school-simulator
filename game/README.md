@@ -71,7 +71,7 @@ https://wufeng.youtengfeng.com （Cloudflare Workers 靜態網站）。更新：
 | `src/touch.js` | 手機觸控操作 |
 | `src/textures.js` | 程式產生的貼圖（磨石子地、黃磁磚、黑板、窗外大樓…） |
 | `src/audio.js` | WebAudio 合成音效 |
-| `assets/chars/` | 角色模型（由照片產生；本人與同學已同意放上網站，但不進 git） |
+| `assets/chars/` | 角色模型（由照片產生；git 只收 `.glb` 和 `roster.json`，照片裁出的貼圖不進 git） |
 | `build_chars.sh` | 重建全部角色：`bash build_chars.sh [id ...]` |
 | `tools/drive.mjs` | 無頭測試（CDP）：`node tools/drive.mjs <url> <輸出前綴> <steps.json>` |
 

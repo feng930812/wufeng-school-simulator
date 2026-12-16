@@ -1,0 +1,78 @@
+[
+ {
+  "id": "player",
+  "name": "主角",
+  "role": "player"
+ },
+ {
+  "id": "kaiyuan",
+  "name": "葉凱源",
+  "role": "classmate"
+ },
+ {
+  "id": "azhe",
+  "name": "阿哲",
+  "role": "classmate"
+ },
+ {
+  "id": "boyu",
+  "name": "柏宇",
+  "role": "classmate"
+ },
+ {
+  "id": "xiaoguan",
+  "name": "小冠",
+  "role": "classmate",
+  "suit_from": "azhe"
+ },
+ {
+  "id": "chengen",
+  "name": "承恩",
+  "role": "classmate"
+ },
+ {
+  "id": "youting",
+  "name": "宥廷",
+  "role": "classmate"
+ },
+ {
+  "id": "jiaoguan",
+  "name": "王教官",
+  "role": "teacher"
+ },
+ {
+  "id": "teacher",
+  "name": "陳老師",
+  "role": "homeroom"
+ },
+ {
+  "id": "o_kai",
+  "name": "阿凱",
+  "role": "other"
+ },
+ {
+  "id": "o_pang",
+  "name": "小胖",
+  "role": "other"
+ },
+ {
+  "id": "o_ming",
+  "name": "志明",
+  "role": "other"
+ },
+ {
+  "id": "o_hong",
+  "name": "建宏",
+  "role": "other"
+ },
+ {
+  "id": "o_jun",
+  "name": "怡君",
+  "role": "other"
+ },
+ {
+  "id": "o_ying",
+  "name": "佳穎",
+  "role": "other"
+ }
+]

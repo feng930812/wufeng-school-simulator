@@ -1,8 +1,9 @@
 # personal reference photos (face, student number)
 ref/
 
-# character models built from personal photos
-game/assets/chars/
+# characters: publish only the runtime models + roster, never the photo-derived textures / build files
+game/assets/chars/*/*
+!game/assets/chars/*/*.glb
 game/dist/
 
 # Cloudflare account cache
