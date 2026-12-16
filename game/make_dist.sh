@@ -12,5 +12,13 @@ python tools/audio_manifest.py && cp -r assets/audio dist/assets/ && rm -f dist/
 for id in $(python -c "import json;print(' '.join(r['id'] for r in json.load(open('assets/chars/roster.json',encoding='utf-8'))))"); do
   mkdir -p dist/assets/chars/$id && cp assets/chars/$id/$id.glb dist/assets/chars/$id/
 done
+python - <<'PY'
+import hashlib, json
+p = 'dist/assets/chars/roster.json'
+r = json.load(open(p, encoding='utf-8'))
+for c in r:
+    c['v'] = hashlib.md5(open(f"dist/assets/chars/{c['id']}/{c['id']}.glb", 'rb').read()).hexdigest()[:8]
+json.dump(r, open(p, 'w', encoding='utf-8'), ensure_ascii=False)
+PY
 printf '/*\n  Cache-Control: public, max-age=300\n/*.glb\n  Cache-Control: public, max-age=86400\n' > dist/_headers
 du -sh dist; find dist -type f | wc -l

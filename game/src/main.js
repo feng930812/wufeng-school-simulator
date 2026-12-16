@@ -839,6 +839,7 @@ async function main() {
   game.inv = new Inventory(game); game.money = new Money(game); game.shop = new Shop(game, give);
 
   $('load').textContent = '載入角色…';
+  const glbUrl = (r) => `assets/chars/${r.id}/${r.id}.glb${r.v ? `?v=${r.v}` : ''}`;      // v: content hash added by make_dist.sh, so browsers never keep an old model
   const fullRoster = await (await fetch('assets/chars/roster.json')).json();
   // who you play: ?as=<id> or the last pick on the menu (any classmate; the default 主角 then joins the class)
   const asId = new URLSearchParams(location.search).get('as') || localStorage.getItem('wufeng-as');
@@ -856,7 +857,7 @@ async function main() {
   const later = fullRoster.filter((r) => r.role === 'other').slice(0, isTouch ? 3 : 99);   // phones: fewer extras
   const temper = { azhe: 0.35, boyu: 0.7, xiaoguan: 0.9, chengen: 0.45, youting: 0.6 };
   let i = 0, nDone = 0;
-  const gltfs = await Promise.all(roster.map((r) => loadGLB(`assets/chars/${r.id}/${r.id}.glb`)
+  const gltfs = await Promise.all(roster.map((r) => loadGLB(glbUrl(r))
     .then((g) => { $('load').textContent = `載入角色… ${++nDone}/${roster.length}`; return g; })
     .catch((e) => { console.warn('missing', r.id, e); if (r.role === 'player') throw e; return null; })));
   // borrow another character's photo-projected uniform/shoes (same MPFB clothes -> same UVs)
@@ -886,7 +887,7 @@ async function main() {
   }
   // students from other classes stream in after the game is playable (they're only out on the avenue)
   for (const r of later) {
-    loadGLB(`assets/chars/${r.id}/${r.id}.glb`).then((gltf) => {
+    loadGLB(glbUrl(r)).then((gltf) => {
       // three of them are badminton regulars: 志明 waits for a challenger on court 1, 怡君 and 佳穎 play each other next to it
       const C = game.room.courts, gym = { o_ming: [C[0], 1], o_jun: [C[2], -1], o_ying: [C[2], 1] }[r.id];
       const home = gym && new THREE.Vector3(gym[0].cx + gym[1] * 3.6, 0, gym[0].cz);
