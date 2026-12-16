@@ -1,0 +1,9 @@
+{
+  // Static site: only the assembled dist/ folder is published (bash make_dist.sh && npx wrangler deploy)
+  "name": "wufeng-school-sim",
+  "compatibility_date": "2026-12-08",
+  "workers_dev": true,
+  "preview_urls": false,
+  "routes": [{ "pattern": "wufeng.youtengfeng.com", "custom_domain": true }],
+  "assets": { "directory": "./dist" }
+}

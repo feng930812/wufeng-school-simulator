@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>asset-forge · 遊戲測試</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 13px "Segoe UI", "Microsoft JhengHei", sans-serif; }
+  #help { position: absolute; left: 12px; top: 12px; color: #fff; background: #0008; padding: 8px 12px; border-radius: 8px; line-height: 1.6; }
+  #help b { color: #ffd166; }
+  #fps { position: absolute; right: 12px; top: 12px; color: #9f9; background: #0008; padding: 4px 8px; border-radius: 6px; font-family: Consolas, monospace; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="help"><b>WASD</b> 移動　<b>Shift</b> 跑步　<b>滑鼠拖曳</b> 轉鏡頭　<b>滾輪</b> 縮放<br><span id="who">載入中…</span></div>
+<div id="fps"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ?job=<id> picks a job; default = newest finished person job
+const params = new URLSearchParams(location.search);
+const showErr = (m) => { const w = document.querySelector('#who'); w.textContent += '  ⚠ ' + m; };
+addEventListener('error', (e) => showErr(e.message));
+addEventListener('unhandledrejection', (e) => showErr(e.reason?.message || e.reason));
+// ?char=<folder> loads an MPFB character from /characters/<folder>/player.glb instead
+const charId = params.get('char');
+let jobId = params.get('job');
+if (!jobId && !charId) {
+  const jobs = await (await fetch('/api/jobs')).json();
+  jobId = jobs.find((j) => j.status === 'done' && j.params?.kind === 'person' && j.post?.rig)?.id;
+}
+if (!jobId && !charId) { document.querySelector('#who').textContent = '沒有已完成且有骨架的人物模型'; throw new Error('no job'); }
+document.querySelector('#who').textContent = '角色：' + (charId || jobId);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.domElement.addEventListener('webglcontextlost', () => showErr('WebGL context lost (GPU 記憶體不足?)'));
+renderer.shadowMap.enabled = true;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+document.body.append(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9ec9ff);
+scene.fog = new THREE.Fog(0x9ec9ff, 25, 70);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.05, 200);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6b7f5a, 1.8));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(8, 14, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005;
+Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15 });
+scene.add(sun, sun.target);
+
+// placeholder "school yard": running-track colour ground, a few classroom-sized boxes for scale
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x7aa35a }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const track = new THREE.Mesh(new THREE.RingGeometry(14, 18, 64), new THREE.MeshStandardMaterial({ color: 0xb5523b }));
+track.rotation.x = -Math.PI / 2; track.position.y = 0.01; track.receiveShadow = true;
+scene.add(track);
+const deskMat = new THREE.MeshStandardMaterial({ color: 0xc8a165 });
+for (let i = 0; i < 6; i++) {           // school desks: 0.6 x 0.75 x 0.45 m
+  const d = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.75, 0.45), deskMat);
+  d.position.set(-3 + (i % 3) * 1.2, 0.375, 3 + Math.floor(i / 3) * 1.1);
+  d.castShadow = d.receiveShadow = true;
+  scene.add(d);
+}
+const building = new THREE.Mesh(new THREE.BoxGeometry(24, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe9e1d0 }));
+building.position.set(0, 5, -22); building.castShadow = building.receiveShadow = true;
+scene.add(building);
+
+const loader = new GLTFLoader();
+const draco = new DRACOLoader(); draco.setDecoderPath('/vendor/three/examples/jsm/libs/draco/gltf/');
+loader.setDRACOLoader(draco);
+const gltf = await loader.loadAsync(charId ? `/characters/${encodeURIComponent(charId)}/player.glb` : `/jobs/${jobId}/out/model.glb`);
+const player = gltf.scene;
+document.body.dataset.stage = 'loaded';
+player.traverse((o) => {
+  if (!o.isMesh) return;
+  o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+  // double-sided garments self-shadow into stripes ("acne"); cast from front faces only
+  for (const m of [].concat(o.material)) if (m.side === THREE.DoubleSide) m.shadowSide = THREE.FrontSide;
+});
+scene.add(player);
+
+const mixer = new THREE.AnimationMixer(player);
+const acts = Object.fromEntries(gltf.animations.map((c) => [c.name, mixer.clipAction(c)]));
+let cur = null;
+function setAction(name) {
+  if (cur === name || !acts[name]) return;
+  const next = acts[name];
+  next.reset().setEffectiveWeight(1).fadeIn(0.25).play();
+  if (cur) acts[cur].fadeOut(0.25);
+  cur = name;
+}
+setAction('Idle');
+// debug/screenshot hook: game.html?job=..&pose=Walk&t=0.3 freezes that clip at time t
+const posed = params.get('pose');
+if (posed && acts[posed]) {
+  mixer.stopAllAction();
+  acts[posed].reset().play();
+  mixer.setTime(parseFloat(params.get('t') || '0'));
+  cur = posed;
+}
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enablePan = false;
+controls.minDistance = 1.5; controls.maxDistance = 12;
+controls.maxPolarAngle = Math.PI * 0.49;
+camera.position.set(0, 2.2, 4);
+controls.target.set(0, 1.1, 0);
+
+const keys = {};
+addEventListener('keydown', (e) => keys[e.code] = true);
+addEventListener('keyup', (e) => keys[e.code] = false);
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+const clock = new THREE.Clock();
+document.body.dataset.stage = 'loop';
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), move = new THREE.Vector3();
+let frames = 0, acc = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+  right.crossVectors(fwd, THREE.Object3D.DEFAULT_UP);
+  move.set(0, 0, 0);
+  if (keys.KeyW) move.add(fwd); if (keys.KeyS) move.sub(fwd);
+  if (keys.KeyD) move.add(right); if (keys.KeyA) move.sub(right);
+  const running = keys.ShiftLeft || keys.ShiftRight;
+  if (move.lengthSq() > 0) {
+    move.normalize();
+    // m/s, matched to the clip stride (MPFB/UAL: walk ~1.1, jog ~3.0; AI autorig clips: 1.5 / 4.2)
+    const speed = charId ? (running ? 3.0 : 1.1) : (running ? 4.2 : 1.5);
+    player.position.addScaledVector(move, speed * dt);
+    const target = Math.atan2(move.x, move.z);      // model front is +Z (glTF)
+    let d = target - player.rotation.y;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    player.rotation.y += d * Math.min(1, dt * 10);
+    setAction(running ? 'Run' : 'Walk');
+    camera.position.addScaledVector(move, speed * dt);
+  } else if (!posed) setAction('Idle');
+  controls.target.set(player.position.x, player.position.y + 1.1, player.position.z);
+  sun.position.set(player.position.x + 8, 14, player.position.z + 6);
+  sun.target.position.copy(player.position);
+  if (!posed) mixer.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+  frames++; acc += dt;
+  if (acc > 0.5) { document.querySelector('#fps').textContent = `${Math.round(frames / acc)} fps · ${renderer.info.render.triangles.toLocaleString()} tris`; frames = 0; acc = 0; }
+});
+</script>
+</body>
+</html>

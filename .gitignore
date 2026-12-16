@@ -1,0 +1,14 @@
+# personal reference photos (face, student number)
+ref/
+
+# character models built from personal photos
+game/assets/chars/
+game/dist/
+
+# Cloudflare account cache
+.wrangler/
+
+# upstream clones and downloaded packages (re-downloadable; one zip exceeds GitHub's 100 MB limit)
+asset-forge/third_party/
+asset-forge/tools/downloads/*
+!asset-forge/tools/downloads/*.py

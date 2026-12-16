@@ -1,0 +1,31 @@
+# torch/torchvision come from the cu128 index (see README); versions as deployed and tested
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.9.1+cu128
+torchvision==0.24.1+cu128
+accelerate==1.16.0
+diffusers==0.39.0
+einops==0.8.2
+fastapi==0.168.0
+huggingface-hub==0.36.2
+jaxtyping==0.3.11
+moderngl==5.13.0
+ninja==1.13.2
+numpy==2.4.6
+nvidia-ml-py==13.620.70
+omegaconf==2.4.0
+onnxruntime-gpu==1.22.0
+open_clip_torch==4.3.0
+opencv-python==5.1.0.95
+pillow==13.0.0
+pybind11==3.1.0
+pygltflib==1.16.5
+PyMCubes==0.1.6
+pymeshlab==2025.7.post1
+python-multipart==0.0.34
+rembg==2.0.91
+safetensors==0.8.0
+scikit-image==0.26.0
+transformers==4.56.2
+trimesh==5.2.5
+uvicorn==0.56.0
+xatlas==0.0.11

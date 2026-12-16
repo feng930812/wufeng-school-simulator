@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>asset-forge · 照片轉 3D</title>
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "/vendor/three/build/three.module.js",
+  "three/addons/": "/vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<aside id="panel">
+  <h1>asset-forge <small>照片 → 遊戲用 3D 模型（本機）</small></h1>
+
+  <form id="form">
+    <label id="drop" class="drop">
+      <input type="file" id="file" name="image" accept="image/png,image/jpeg,image/webp" hidden>
+      <img id="thumb" alt="">
+      <span id="dropText">拖曳照片到這裡，或點擊選擇<br><small>人物：全身、正面、手稍微離開身體效果最好</small></span>
+    </label>
+
+    <div class="row">
+      <label>類型
+        <select name="kind" id="kind">
+          <option value="person">人物（會自動綁骨架）</option>
+          <option value="prop">道具／桌椅</option>
+        </select>
+      </label>
+      <label>品質
+        <select name="quality" id="quality">
+          <option value="low">低（手機／大量 NPC）</option>
+          <option value="medium" selected>中（主角／一般）</option>
+          <option value="high">高（特寫）</option>
+        </select>
+      </label>
+    </div>
+
+    <label>模型
+      <select name="model" id="model"></select>
+    </label>
+    <div id="variantRow">
+      <label>Hunyuan 版本
+        <select name="variant">
+          <option value="mini-turbo" selected>mini-turbo（最快，0.6B）</option>
+          <option value="mini">mini（30 步）</option>
+          <option value="full-turbo">2.0 turbo（1.1B，細節較多）</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" name="texture" checked> 生成貼圖（Hunyuan Paint，較慢）</label>
+    </div>
+
+    <details>
+      <summary>進階設定</summary>
+      <div class="row">
+        <label>目標面數 <input type="number" name="target_faces" id="faces" min="300" step="100" placeholder="依品質"></label>
+        <label>貼圖解析度
+          <select name="texture_size" id="texsize">
+            <option value="0">依品質</option><option>512</option><option>1024</option><option>2048</option><option>4096</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>身高（公尺，0=自動）<input type="number" name="height" value="0" step="0.01" min="0"></label>
+        <label>Seed <input type="number" name="seed" value="1234"></label>
+      </div>
+      <div class="row">
+        <label>重建網格
+          <select name="remesh">
+            <option value="auto">自動（不封閉才重建）</option><option value="voxel">一律 voxel 重建</option><option value="none">不重建</option>
+          </select>
+        </label>
+        <label>匯出格式 <input name="formats" value="glb,obj,fbx"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="rig" checked> 人物自動綁骨架 + Idle/Walk/Run 動畫</label>
+      <label class="check"><input type="checkbox" name="draco"> GLB 使用 Draco 壓縮</label>
+    </details>
+
+    <button id="go" type="submit">開始生成</button>
+    <p id="formMsg" class="msg"></p>
+  </form>
+
+  <h2>工作</h2>
+  <ul id="jobs"></ul>
+</aside>
+
+<main>
+  <div id="viewer"></div>
+  <div id="hud">
+    <div id="hudTop">
+      <span id="title">尚未選擇模型</span>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="showRaw"> 原始輸出</label>
+      <label class="check"><input type="checkbox" id="wire"> 線框</label>
+      <label class="check"><input type="checkbox" id="bones"> 骨架</label>
+      <label class="check"><input type="checkbox" id="spin"> 自動旋轉</label>
+    </div>
+    <div id="clips"></div>
+    <div id="stats"></div>
+    <div id="downloads"></div>
+    <img id="inputPreview" alt="">
+  </div>
+  <pre id="log"></pre>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

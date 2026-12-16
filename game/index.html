@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>霧峰農工模擬器</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; color: #fff; user-select: none; }
+  canvas { display: block; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .panel { background: rgba(10, 14, 20, .62); border-radius: 10px; padding: 8px 12px; backdrop-filter: blur(4px); }
+  #status { position: absolute; left: 16px; bottom: 16px; width: 300px; }
+  #status .name { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+  .bar { height: 12px; background: rgba(255,255,255,.15); border-radius: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #ff4d4d, #ffb84d); width: 100%; transition: width .15s; }
+  .bar.stamina > i { background: linear-gradient(90deg, #3fb6ff, #7cf0ff); }
+  #status .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; font-size: 12px; opacity: .9; }
+  #status .row .bar { flex: 1; height: 7px; }
+  #held { margin-top: 6px; font-size: 13px; color: #ffd36b; min-height: 18px; }
+  #prompt { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font-size: 16px; display: none; }
+  #prompt b { color: #ffd36b; }
+  #help { position: absolute; right: 16px; top: 16px; font-size: 12.5px; line-height: 1.75; }
+  #help b { color: #ffd36b; display: inline-block; min-width: 64px; }
+  #score { position: absolute; left: 16px; top: 16px; font-size: 14px; line-height: 1.6; }
+  #mission { position: absolute; left: 16px; top: 62px; font-size: 14px; max-width: 360px; }
+  #mission b { color: #ffd36b; }
+  #feed { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); text-align: center; font-size: 16px; text-shadow: 0 2px 6px #000; }
+  #feed div { animation: fade 3.2s forwards; }
+  @keyframes fade { 0%, 75% { opacity: 1 } 100% { opacity: 0 } }
+  #stars { position: absolute; right: 16px; top: 232px; font-size: 26px; color: #ffcc33; text-shadow: 0 2px 6px #000; letter-spacing: 2px; }
+  #who { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0 4px; }
+  #menu #who button { font: inherit; font-size: 14px; padding: 4px 12px; margin: 0; box-shadow: none; min-width: 0; border-radius: 16px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; cursor: pointer; }
+  #menu #who button.on { background: #ff9a3d; border-color: #ff9a3d; color: #222; font-weight: 700; }
+  #big { position: absolute; inset: 0; display: none; place-items: center; font-size: 54px; font-weight: 900; color: #ff5b5b; text-shadow: 0 4px 20px #000; background: radial-gradient(transparent 40%, rgba(120,0,0,.45)); }
+  #cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.7); display: none; }
+  .tag { font-size: 12px; text-align: center; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+  .tag .bar { width: 64px; height: 5px; margin: 2px auto 0; }
+  .tag.hostile { color: #ff8080; }
+  #menu { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(20,28,40,.35), rgba(0,0,0,.7)); z-index: 5; }
+  body:not(.playing) #hud { visibility: hidden; }
+  #menu .box { text-align: center; max-width: 680px; padding: 26px 34px; border-radius: 18px; background: rgba(12,16,24,.72); backdrop-filter: blur(4px); }
+  #menu h1 { font-size: 46px; margin: 0 0 6px; letter-spacing: 4px; }
+  #menu h1 span { color: #ff9a4d; }
+  #menu p { opacity: .8; line-height: 1.7; }
+  #menu button { font: inherit; font-size: 20px; padding: 12px 38px; border-radius: 30px; border: 0; background: #ff8a3d; color: #fff; cursor: pointer; margin-top: 14px; }
+  #menu button:disabled { background: #555; cursor: wait; }
+  #load { font-size: 13px; opacity: .7; margin-top: 10px; min-height: 18px; }
+  #pause { position: fixed; inset: 0; display: none; place-items: center; background: rgba(0,0,0,.55); z-index: 4; font-size: 22px; }
+</style>
+<script>
+  window.__errs = [];
+  const _log = (m) => { window.__errs.push(m); const e = document.getElementById('errlog'); if (e) e.textContent = window.__errs.join('\n'); };
+  addEventListener('error', (e) => _log('ERR ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno));
+  addEventListener('unhandledrejection', (e) => _log('REJ ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  const _ce = console.error; console.error = (...a) => { _log('CE ' + a.map(String).join(' ')); _ce(...a); };
+</script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="hud">
+  <div id="score" class="panel"></div>
+  <div id="mission" class="panel"></div>
+  <div id="feed"></div>
+  <div id="stars" title="麻煩值"></div>
+  <div id="status" class="panel">
+    <div class="name" id="pname">主角</div>
+    <div class="bar" id="hp"><i></i></div>
+    <div class="row">體力 <div class="bar stamina" id="st"><i></i></div></div>
+    <div id="held"></div>
+  </div>
+  <div id="prompt" class="panel"></div>
+  <div id="help" class="panel">
+    <div><b>WASD</b>移動　<b>Shift</b>跑</div>
+    <div><b>滑鼠</b>轉視角　<b>空白</b>跳</div>
+    <div><b>左鍵</b>出拳（連按＝連擊）</div>
+    <div><b>右鍵</b>防禦　<b>Q</b>翻滾閃避</div>
+    <div><b>E</b>撿起 / 放下東西</div>
+    <div><b>左鍵</b>(拿東西時) 揮擊　<b>F</b> 丟出去</div>
+    <div><b>T</b>跟附近同學聊天　<b>G</b>跳舞</div>
+    <div><b>C</b>坐下 / 騎車（靠近腳踏車、機車）</div>
+    <div><b>Tab</b>今日成績單　<b>P</b>拍照</div>
+    <div><b>Esc</b>暫停　<b>H</b>隱藏說明</div>
+    <div style="margin-top:4px;opacity:.8">★ 麻煩值 ≥ 2 顆星，教官會來抓你</div>
+  </div>
+  <div id="cross"></div>
+  <div id="big"></div>
+</div>
+<div id="menu"><div class="box">
+  <h1>霧峰農工<span>模擬器</span></h1>
+  <p>高三某班的一天。上課鐘響要坐好，下課就是你的天下。<br>教室裡的桌椅、講桌、電視、窗戶都能砸；校園裡有腳踏車、機車可以騎。<br>打贏同學、惹毛教官、翹出校門，或乖乖當個好學生。</p>
+  <div style="font-size:13px;opacity:.75;margin-top:6px">選擇你要玩的人</div>
+  <div id="who"></div>
+  <button id="start" disabled>載入中…</button>
+  <div id="load"></div>
+  <a id="reset" href="#" style="display:none;font-size:13px;color:#9ab;margin-top:8px">重設進度</a>
+</div></div>
+<pre id="errlog" style="position:fixed;left:8px;top:60px;color:#f66;font-size:12px;z-index:9;pointer-events:none;white-space:pre-wrap;max-width:60vw"></pre>
+<div id="pause">暫停中 — 點一下畫面繼續</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

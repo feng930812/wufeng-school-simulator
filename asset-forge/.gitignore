@@ -1,0 +1,9 @@
+# personal photos and generated assets (contain faces / student number)
+jobs/
+weights/
+tools/blender/
+third_party/*/build/
+__pycache__/
+*.pyd
+*.egg-info/
+characters/

@@ -1,0 +1,890 @@
+import * as THREE from 'three';
+import { Physics, RAPIER, box } from './physics.js';
+import { buildClassroom, ROOM } from './classroom.js';
+import { Character, loadGLB } from './character.js';
+import { Brain, TeacherBrain, HomeroomBrain, say } from './ai.js';
+import { Schedule } from './schedule.js';
+import { Sfx } from './audio.js';
+import { Nav } from './nav.js';
+import { isTouch, setupTouch } from './touch.js';
+import { Minimap } from './minimap.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const AUTO = params.has('auto');           // headless screenshot / test mode
+if (AUTO) document.body.classList.add('playing');
+
+// ---------------------------------------------------------------- renderer
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: AUTO });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = skyTexture();
+scene.fog = new THREE.Fog(0xcfe0ea, 60, 160);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 330);
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x8a8170, 1.25); scene.add(hemi);
+const sunOff = new THREE.Vector3(-14, 16, 6);
+const sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
+sun.position.set(-14, 16, 6); sun.castShadow = true;
+sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 50 });
+sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005;
+scene.add(sun, sun.target);
+const roomLight = new THREE.PointLight(0xf4f8ff, 6, 12, 1.6); roomLight.position.set(0, ROOM.H - 0.4, 0); scene.add(roomLight);
+const roomLight2 = new THREE.PointLight(0xf4f8ff, 4, 10, 1.6); roomLight2.position.set(0, ROOM.H - 0.4, -3.5); scene.add(roomLight2);
+
+let game_setDayTime;
+function skyTexture(cols = ['#5f9fe0', '#a9cdee', '#e4eef4'], tex) {
+  const c = tex?.image || document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, cols[0]); gr.addColorStop(0.55, cols[1]); gr.addColorStop(1, cols[2]);
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+  if (tex) { tex.needsUpdate = true; return tex; }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// time of day 0 = morning .. 0.6 = afternoon .. 1 = sunset (放學)
+const DAY = [
+  { t: 0, sky: ['#5f9fe0', '#a9cdee', '#e4eef4'], sun: 0xfff3dc, si: 2.2, off: [-14, 16, 6], hemi: 0xf4f8ff, hi: 1.25, fog: 0xcfe0ea },
+  { t: 0.55, sky: ['#4a8fe0', '#9fc8f0', '#e8f0f4'], sun: 0xfff8ec, si: 2.4, off: [-6, 19, 4], hemi: 0xf4f8ff, hi: 1.3, fog: 0xd3e3ec },
+  { t: 0.8, sky: ['#5a86c8', '#d9c3a0', '#f4dcb0'], sun: 0xffd9a0, si: 2.0, off: [10, 12, 8], hemi: 0xfff0dc, hi: 1.05, fog: 0xe6d6bc },
+  { t: 1, sky: ['#2e3f7a', '#e2875a', '#ffc988'], sun: 0xff9a5a, si: 1.5, off: [16, 6, 10], hemi: 0xffd6b4, hi: 0.75, fog: 0xe8b48a },
+];
+const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const mixHex = (a, b, k) => _c1.set(a).lerp(_c2.set(b), k);
+const mixCss = (a, b, k) => '#' + mixHex(a, b, k).getHexString();
+game_setDayTime = (t) => {
+  t = THREE.MathUtils.clamp(t, 0, 1);
+  let i = 0; while (i < DAY.length - 2 && t > DAY[i + 1].t) i++;
+  const A = DAY[i], B = DAY[i + 1], k = (t - A.t) / (B.t - A.t);
+  sun.color.copy(mixHex(A.sun, B.sun, k)); sun.intensity = A.si + (B.si - A.si) * k;
+  sunOff.set(...A.off).lerp(new THREE.Vector3(...B.off), k);
+  hemi.color.copy(mixHex(A.hemi, B.hemi, k)); hemi.intensity = A.hi + (B.hi - A.hi) * k;
+  scene.fog.color.copy(mixHex(A.fog, B.fog, k));
+  skyTexture(A.sky.map((c, j) => mixCss(c, B.sky[j], k)), scene.background);
+};
+
+// ---------------------------------------------------------------- game object
+const game = {
+  scene, camera, chars: [], brains: [], score: { ko: 0, broken: 0, dmg: 0, downs: 0, talks: 0, throwHits: 0, glass: 0, escaped: 0 },
+  fx: null, audio: new Sfx(), player: null, room: null, phys: null,
+};
+window.game = game; game.THREE = THREE;
+game.renderer = renderer; game.scene = scene;
+game.setCam = (y, p, d) => { yaw = y; if (p !== undefined) pitch = p; if (d !== undefined) camDist = d; };
+game.keys = () => keys;
+
+// ---------------------------------------------------------------- effects
+class Fx {
+  constructor() { this.parts = []; this.shake = 0; }
+  burst(pos, color, n, speed, size = 0.04, life = 0.5, grav = 6) {
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), new THREE.MeshBasicMaterial({ color, transparent: true }));
+      m.position.copy(pos);
+      const v = new THREE.Vector3(Math.random() - .5, Math.random() * .8, Math.random() - .5).normalize().multiplyScalar(speed * (0.4 + Math.random()));
+      scene.add(m); this.parts.push({ m, v, life, t: 0, grav });
+    }
+  }
+  hit(pos, blocked, heavy = false) {
+    this.burst(pos, blocked ? 0x9fd8ff : 0xffe28a, blocked ? 8 : 12, heavy ? 4 : 2.5, 0.035, 0.35, 2);
+    // flash ring
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 20), new THREE.MeshBasicMaterial({ color: blocked ? 0x9fd8ff : 0xfff2c0, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthTest: false }));
+    ring.position.copy(pos); ring.lookAt(camera.position); scene.add(ring);
+    this.parts.push({ m: ring, v: new THREE.Vector3(), life: 0.14, t: 0, grav: 0, grow: heavy ? 14 : 8 });
+    this.shake = Math.max(this.shake, blocked ? 0.05 : heavy ? 0.22 : 0.12);
+    game.audio[blocked ? 'block' : heavy ? 'heavy' : 'punch']();
+    if (!blocked) hitStop = heavy ? 0.09 : 0.05;
+  }
+  update(dt) {
+    for (let i = this.parts.length - 1; i >= 0; i--) {
+      const p = this.parts[i]; p.t += dt;
+      p.v.y -= p.grav * dt; p.m.position.addScaledVector(p.v, dt);
+      if (p.grow) p.m.scale.setScalar(1 + p.t * p.grow);
+      p.m.material.opacity = 1 - p.t / p.life;
+      if (p.t > p.life) { scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); this.parts.splice(i, 1); }
+    }
+    this.shake *= Math.pow(0.002, dt);
+  }
+}
+game.fx = new Fx();
+let hitStop = 0;
+
+// ---------------------------------------------------------------- HUD helpers
+const feed = (html) => { const d = document.createElement('div'); d.innerHTML = html; $('feed').prepend(d); setTimeout(() => d.remove(), 3300); while ($('feed').children.length > 4) $('feed').lastChild.remove(); };
+game.feed = feed;
+const tags = new Map();
+function tagFor(ch) {
+  if (!tags.has(ch)) {
+    const el = document.createElement('div'); el.className = 'tag';
+    el.innerHTML = `<span class="nm"></span><div class="bar"><i></i></div><div class="say"></div>`;
+    $('hud').appendChild(el); tags.set(ch, el);
+  }
+  return tags.get(ch);
+}
+game.speech = (ch, text) => {
+  if (ch.isPlayer) return;
+  const el = tagFor(ch).querySelector('.say');
+  el.textContent = `「${text}」`; el.style.cssText = 'background:rgba(0,0,0,.55);padding:2px 8px;border-radius:8px;margin-top:3px;font-size:13px';
+  clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = ''; el.style.cssText = ''; }, 2600);
+};
+
+// ---------------------------------------------------------------- trouble meter (wanted level)
+game.heat = 0; let calmT = 0;
+game.addHeat = (n) => { game.heat = Math.min(100, game.heat + n); calmT = 0; };
+game.stars = () => Math.min(5, Math.floor(game.heat / 20));
+game.teacherDown = () => {
+  game.heat = 0; game.wasWanted = false; game.score.teacher = (game.score.teacher || 0) + 1;
+  $('big').textContent = '你把教官打趴了！？'; $('big').style.display = 'grid'; $('big').style.color = '#ffd36b';
+  setTimeout(() => { $('big').style.display = 'none'; $('big').style.color = ''; }, 2500);
+  game.audio.ko();
+};
+function updateHeat(dt) {
+  calmT += dt;
+  // while the teacher is chasing and close, the trouble doesn't cool down: you have to get away
+  const t = game.teacher, chasing = t && t.alive && game.stars() >= 1 && game.brains.find((b) => b.ch === t)?.mode === 'fight';
+  if (chasing && t.pos.distanceTo(game.player.pos) < 12) calmT = Math.min(calmT, 4);
+  if (calmT > 8) game.heat = Math.max(0, game.heat - dt * 2.5);
+  if (game.stars() >= 2) { game.wasWanted = true; game.score.wanted = 1; }
+  if (game.wasWanted && game.heat <= 0) { game.wasWanted = false; game.score.escaped++; feed('教官放棄了，你逃掉了'); }
+  const n = game.stars();
+  $('stars').innerHTML = '★'.repeat(n) + '<span style="opacity:.25">' + '★'.repeat(5 - n) + '</span>';
+  $('stars').title = `${game.heat.toFixed(0)}`;
+}
+
+// ---------------------------------------------------------------- missions
+const S = () => game.score;
+const K = (k, t) => (isTouch ? t : k);
+const MISSIONS = [
+  { t: `跟同學聊天（${K('T', '聊')}）`, ok: () => S().talks >= 1 },
+  { t: `拿起一張椅子（${K('E', '撿')}）`, ok: () => S().chair },
+  { t: `把東西丟出去砸人（${K('F', '丟')}）`, ok: () => S().throwHits >= 1 },
+  { t: '上完一堂課（上課鐘響要坐好）', ok: () => (S().classes || 0) >= 1 },
+  { t: '走出教室，到校門口看看（看右下小地圖）', ok: () => S().gate },
+  { t: `騎腳踏車或機車（靠近按 ${K('C', '坐')}）`, ok: () => S().rode },
+  { t: '騎車撞飛一個人', ok: () => (S().rammed || 0) >= 1 },
+  { t: '上課時從手機袋拿手機偷滑，沒被抓', ok: () => S().phoneSneak >= 1 },
+  { t: '去向陽樓門口的販賣機買飲料喝', ok: () => S().drinks >= 1 },
+  { t: '拿教室後面的掃把打人', ok: () => S().broom },
+  { t: '打趴一位同學', ok: () => S().ko >= 1 },
+  { t: '打破一扇窗戶', ok: () => S().glass >= 1 },
+  { t: '砸爛 5 樣東西', ok: () => S().broken >= 5 },
+  { t: '惹到教官來抓你（★★）', ok: () => S().wanted },
+  { t: '從教官手上逃走（麻煩值歸零）', ok: () => S().escaped >= 1 },
+  { t: '被教官追的時候翹出校門（★★ 以上）', ok: () => S().ditch },
+  { t: '到籃球場投進一球（拿球面向籃框丟）', ok: () => (S().baskets || 0) >= 1 },
+  { t: '跟外班的學生打一架（打趴一個）', ok: () => game.chars.some((c) => c.other && !c.alive) },
+  { t: '打趴全班', ok: () => game.chars.every((c) => c.isPlayer || c === game.teacher || c === game.homeroom || c.other || !c.alive) && game.chars.length > 2 },
+  { t: '打倒王教官', ok: () => (S().teacher || 0) >= 1 },
+];
+const SAVE_KEY = 'wufeng-missions-v1';
+const mid = (m) => m.t.replace(/（.*?）/g, '');
+const missionDone = new Set((() => { try { return AUTO ? [] : JSON.parse(localStorage.getItem(SAVE_KEY) || '[]'); } catch { return []; } })()
+  .map((t) => MISSIONS.findIndex((m) => mid(m) === t)).filter((k) => k >= 0));
+function updateMissions() {
+  MISSIONS.forEach((m, k) => {
+    if (!missionDone.has(k) && m.ok()) {
+      missionDone.add(k); feed(`<span style="color:#7dff9a">✔ 任務完成：${m.t}</span>`); game.audio.done?.();
+      if (!AUTO) try { localStorage.setItem(SAVE_KEY, JSON.stringify([...missionDone].map((i) => mid(MISSIONS[i])))); } catch { /* private mode */ }
+    }
+  });
+  const left = MISSIONS.map((m, k) => [m, k]).filter(([, k]) => !missionDone.has(k)).slice(0, 3);
+  $('mission').innerHTML = left.length
+    ? `任務 ${missionDone.size}/${MISSIONS.length}` + left.map(([m]) => `<div>□ <b>${m.t}</b></div>`).join('')
+    : '<b style="color:#7dff9a">全部任務完成！你是霧峰農工傳說</b>';
+}
+
+// ---------------------------------------------------------------- world queries
+game.campusPoint = () => {
+  const r = Math.random();
+  if (r < 0.55) return new THREE.Vector3(11.5 + Math.random() * 5, 0, -30 + Math.random() * 72);       // palm avenue
+  if (r < 0.85) return new THREE.Vector3(-3 + Math.random() * 38, 0, 18 + Math.random() * 22);         // front plaza
+  return new THREE.Vector3(20.65 + Math.random() * 0.5, 0, -28 + Math.random() * 30);                  // 勵志樓 arcade (between columns and wall)
+};
+game.randomPoint = () => {
+  const hw = ROOM.W / 2 - 0.6, hd = ROOM.D / 2 - 0.6;
+  const aisles = [-3.72, -2.48, -1.24, 0, 1.24, 2.48, 3.72];
+  if (Math.random() < 0.1 && game.room.campusPoints) { const c = game.room.campusPoints[Math.random() * game.room.campusPoints.length | 0]; return c.clone().add(new THREE.Vector3((Math.random() - .5) * 3, 0, (Math.random() - .5) * 3)); }
+  if (Math.random() < 0.2) return new THREE.Vector3(5.7, 0, -12 + Math.random() * 24);       // corridor
+  if (Math.random() < 0.35) return new THREE.Vector3(-hw + Math.random() * 2 * hw, 0, -hd + 1.7 + Math.random() * 0.7); // front
+  return new THREE.Vector3(aisles[Math.random() * aisles.length | 0], 0, -2.6 + Math.random() * 7);
+};
+// classroom (x < 4.5) and corridor (x > 4.6) connect only through the two doors
+game.route = (from, to) => {
+  const wallX = ROOM.W / 2 + 0.1;
+  const side = (p) => (p.x > wallX ? 1 : 0);
+  if (side(from) === side(to)) return to;
+  const doors = game.room.doors;
+  let best = doors[0], bc = 1e9;
+  for (const d of doors) { const c = Math.abs(d.z - from.z) + Math.abs(d.z - to.z); if (c < bc) { bc = c; best = d; } }
+  const inPt = new THREE.Vector3(wallX - 0.7, 0, best.z), outPt = new THREE.Vector3(wallX + 0.7, 0, best.z);
+  const near = side(from) ? outPt : inPt;
+  // line up with the door first, then go through
+  if (Math.abs(from.z - best.z) > 0.25 && from.distanceTo(near) > 0.35) return near;
+  return side(from) ? inPt.setX(wallX - 1.0) : outPt.setX(wallX + 1.0);
+};
+game.nearestPickable = (pos, r) => {
+  let best = null, bd = r;
+  for (const prop of game.phys.props.values()) {
+    if (!prop.pickable || prop.held || prop.broken || prop.riding) continue;
+    const t = prop.body.translation();
+    const d = Math.hypot(t.x - pos.x, t.z - pos.z) + Math.max(0, t.y - pos.y - 1.2);
+    if (d < bd) { bd = d; best = prop; }
+  }
+  return best;
+};
+
+// melee: called at the impact frame of an attack
+game.resolveAttack = (att) => {
+  game.testLog(`attack by ${att.name}${att.held ? ' with ' + att.held.name : ''}`);
+  const f = att.forward;
+  const held = att.held;
+  const reach = held ? (held.kind === 'broom' ? 2.0 : 1.5) : 1.1, arc = held ? (held.kind === 'broom' ? 0.2 : 0.35) : 0.55;
+  const dmg = held ? held.damage : (att.attackKind === 'Punch2' ? 11 : 8);
+  let any = false;
+  for (const c of game.chars) {
+    if (c === att || !c.alive) continue;
+    const d = c.pos.sub(att.pos); d.y = 0;
+    const dist = d.length();
+    if (dist > reach + 0.26) continue;
+    d.normalize();
+    if (d.dot(f) < arc && dist > 0.45) continue;
+    if (Math.abs(c.pos.y - att.pos.y) > 1.2) continue;
+    if (c.takeHit(dmg * (att.isPlayer ? 1 : 0.8) * (att.power || 1), d, att, !!held || (att.power || 1) > 1)) {
+      any = true;
+      if (att.isPlayer && att.held?.kind === 'broom') game.score.broom = true;
+      if (att.isPlayer) { game.score.dmg += dmg; game.addHeat(c.alive ? 4 : 15); }
+      if (!c.alive && att.isPlayer) { game.score.ko++; feed(`你把 <b>${c.name}</b> 打趴了！`); game.audio.ko(); }
+      if (!c.alive && c.isPlayer) playerDown(att);
+      // bystanders who see their friend hit may join in
+      for (const b of game.brains) if (b.ch !== c && b.ch !== att && b.ch.alive && b.ch.pos.distanceTo(c.pos) < 4 && Math.random() < 0.15 * (0.5 + b.temper)) b.provoke(att, 0.6);
+    }
+  }
+  // props / glass in front
+  const center = att.chest.addScaledVector(f, held ? 0.9 : 0.6);
+  const strength = held ? 50 : 32;
+  const hits = game.phys.blast(center, held ? 0.55 : 0.4, f, strength, (col) => col.userData?.char === att || (held && col.parent() === held.body));
+  if (hits.length && !any) { game.audio.thud(); game.fx.shake = Math.max(game.fx.shake, 0.05); }
+  if (held) { held.hp -= any || hits.length ? 1 : 0; if (held.breakable && held.hp <= 0) { const p = held; att.drop(); game.phys.breakProp(p, f); } }
+  if (!any && !hits.length) game.audio.whoosh();
+};
+
+function playerDown(by) {
+  game.score.downs++;
+  const byTeacher = by && by.id === 'jiaoguan';
+  $('big').textContent = byTeacher ? '被教官抓去學務處了' : '你被打趴了'; $('big').style.display = 'grid';
+  if (byTeacher) {
+    game.heat = 0; game.wasWanted = false; game.score.caught = (game.score.caught || 0) + 1;
+    const S = game.score, n = S.caught;
+    const why = (S.rammed || 0) > 0 ? '在校園內騎車撞人' : S.glass > 0 ? '毀損公物（打破窗戶）' : S.broken > 3 ? '毀損公物' : S.ko > 0 ? '在校內打架滋事' : '違反校規';
+    const pen = n === 1 ? '警告一支' : n === 2 ? '小過一支' : n === 3 ? '大過一支' : '留校察看';
+    S.record = [...(S.record || []), `${pen}：${why}`];
+    $('big').innerHTML = `<div style="text-align:center;line-height:1.3">被教官抓去學務處了<div style="font-size:22px;color:#fff;font-weight:600;margin-top:14px;background:rgba(0,0,0,.55);padding:12px 20px;border-radius:12px">📄 霧峰農工學生獎懲通知<br><span style="color:#ffb05c">${why}</span>　記 <b style="color:#ff6b5b">${pen}</b>${n >= 4 ? '<br><span style="font-size:16px;opacity:.8">再犯就請家長來學校了</span>' : ''}</div></div>`;
+  }
+  feed(`<b>${by.name}</b>：${say('win')}`);
+  setTimeout(() => {
+    $('big').style.display = 'none';
+    const p = game.player; p.revive(1);
+    const s = game.room.spawns.player; p.body.setTranslation({ x: s.x, y: 1.0, z: s.z }, true);
+    for (const b of game.brains) if (b.target === p) { b.mode = 'idle'; b.target = null; b.anger = 0; }
+  }, byTeacher ? 5500 : 4000);
+}
+
+// thrown props hitting people
+function thrownHits() {
+  for (const prop of game.phys.props.values()) {
+    if (!prop.thrown) continue;
+    const v = prop.body.linvel(); const sp = Math.hypot(v.x, v.y, v.z);
+    if (sp < 3) { prop.thrown = 0; continue; }
+    const t = prop.body.translation();
+    for (const c of game.chars) {
+      if (c === prop.thrower || !c.alive) continue;
+      const p = c.pos; const dy = t.y - p.y;
+      if (dy < 0 || dy > 1.9) continue;
+      if (Math.hypot(t.x - p.x, t.z - p.z) > 0.5) continue;
+      const dir = new THREE.Vector3(v.x, 0, v.z).normalize();
+      const dmg = Math.min(35, prop.damage * (0.6 + sp / 14));
+      if (c.takeHit(dmg, dir, prop.thrower, true)) {
+        if (prop.thrower?.isPlayer) { game.score.throwHits++; game.score.dmg += dmg; game.addHeat(c.alive ? 6 : 15); if (!c.alive) { game.score.ko++; feed(`你用<b>${prop.name}</b>把 <b>${c.name}</b> 砸趴了！`); game.audio.ko(); } }
+        if (!c.alive && c.isPlayer) playerDown(prop.thrower || c);
+        prop.body.setLinvel({ x: v.x * -0.2, y: 1, z: v.z * -0.2 }, true);
+        prop.thrown = 0;
+        prop.hp -= 1; if (prop.breakable && prop.hp <= 0) game.phys.breakProp(prop, dir);
+      }
+      break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- input
+const keys = new Set();
+let mouseL = false, mouseR = false, yaw = Math.PI, pitch = 0.22, camDist = 3.2, locked = false;
+addEventListener('keydown', (e) => {
+  if (e.repeat) { if (!['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) return; }
+  keys.add(e.code);
+  const p = game.player; if (!p || !started) return;
+  if (e.code === 'Space') p.jump();
+  if (e.code === 'KeyQ') p.roll(moveDir());
+  if (e.code === 'KeyE') interact();
+  if (e.code === 'KeyF') { p.facing = yaw + Math.PI; p.throwHeld(); }
+  if (e.code === 'KeyG') p.dance();
+  if (e.code === 'KeyC') sitToggle();
+  if (e.code === 'KeyT') talk();
+  if (e.code === 'Tab') { e.preventDefault(); reportCard(); }
+  if (e.code === 'KeyP') takePhoto();
+  if (e.code === 'KeyH') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('mousedown', (e) => {
+  if (!started || isTouch) return;
+  if (!locked) { try { renderer.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* not allowed here */ } return; }
+  if (e.button === 0) { mouseL = true; game.player.attack(); }
+  if (e.button === 2) mouseR = true;
+});
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; });
+addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('wheel', (e) => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.002, 1.6, 7); });
+addEventListener('mousemove', (e) => {
+  if (!locked) return;
+  lastLookT = performance.now(); yaw -= e.movementX * 0.0025; pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.0022, -0.6, 1.1);
+});
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === renderer.domElement;
+  const show = !locked && started && !AUTO;
+  if (show) {
+    $('pause').innerHTML = `<div style="text-align:center"><div>暫停中 — 點一下畫面繼續</div>
+      <div style="font-size:14px;line-height:1.7;margin-top:14px;text-align:left;columns:2;column-gap:28px;max-width:760px;background:rgba(0,0,0,.4);padding:12px 18px;border-radius:10px">
+      ${MISSIONS.map((m, k) => `<div style="break-inside:avoid;${missionDone.has(k) ? 'color:#7dff9a' : 'opacity:.85'}">${missionDone.has(k) ? '✓' : '☐'} ${m.t}</div>`).join('')}</div>
+      <div style="font-size:13px;opacity:.7;margin-top:8px">任務 ${missionDone.size}/${MISSIONS.length}</div></div>`;
+  }
+  $('pause').style.display = show ? 'grid' : 'none';
+});
+$('pause').addEventListener('click', () => renderer.domElement.requestPointerLock());
+
+function sitToggle() {
+  const p = game.player;
+  if (p.state === 'sit') p.standUp();
+  else if (p.state === 'ride') p.dismount();
+  else if (!p.held) {
+    // a bike or scooter close by? ride it
+    let best = null, bd = 1.5;
+    for (const pr of game.phys.props.values()) {
+      if ((pr.kind !== 'bike' && pr.kind !== 'scooter') || pr.broken || pr.held || pr.sitter) continue;
+      const d = pr.group.position.distanceTo(p.pos); if (d < bd) { bd = d; best = pr; }
+    }
+    if (best && p.mount(best)) { game.feed(best.kind === 'scooter' ? '🛵 騎上機車！（Shift 加速，C 下車）' : '🚲 騎上腳踏車！（Shift 加速，C 下車）'); game.score.rode = true; return; }
+    const ch = game.room.seats.map((st) => st.chair).filter((c) => !c.broken && !c.held && !c.sitter)
+      .sort((a, b) => a.group.position.distanceTo(p.pos) - b.group.position.distanceTo(p.pos))[0];
+    if (ch && ch.group.position.distanceTo(p.pos) < 1.3) p.sitOn(ch);
+  }
+}
+let touch = null;
+function moveDir() {
+  let f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  let s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  if (touch && (touch.x || touch.y)) { f = -touch.y; s = touch.x; }
+  const fw = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const rt = new THREE.Vector3(-fw.z, 0, fw.x);
+  const v = fw.multiplyScalar(f).add(rt.multiplyScalar(s));
+  return v.lengthSq() > 1 ? v.normalize() : v;
+}
+
+// ---------------------------------------------------------------- drinks
+const DRINKS = [['麥香紅茶', 0xc0392b], ['可樂', 0xd62828], ['運動飲料', 0x2a7fd4], ['蘋果西打', 0x2f9a4a], ['奶茶', 0xd9b48a], ['舒跑', 0xf0f0f0]];
+function spawnDrink(at) {
+  const [name, col] = DRINKS[Math.random() * DRINKS.length | 0];
+  const g = new THREE.Group();
+  g.add(box(0.035, 0.06, 0.035, new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.3 }), 0, 0, 0));
+  g.position.copy(at);
+  const pr = game.phys.addProp(g, { mass: 0.35, kind: 'drink', name, pickable: true, damage: 3, sleep: false });
+  return pr;
+}
+function drink(ch) {
+  const pr = ch.held; if (!pr || pr.kind !== 'drink') return false;
+  ch.held = null; pr.held = false; game.phys.removeProp(pr);
+  ch.hp = Math.min(ch.maxHp || 100, ch.hp + 35); ch.stamina = Math.max(ch.stamina ?? 0, 100);
+  ch.play('Talk', 0.2);
+  if (ch.pos.distanceTo(game.player.pos) < 12) game.audio.can?.();
+  if (ch.isPlayer) { feed(`🥤 喝了<b>${pr.name}</b>，體力恢復！`); game.score.drinks = (game.score.drinks || 0) + 1; }
+  else game.speech(ch, '咕嚕咕嚕');
+  return true;
+}
+game.drink = drink; game.spawnDrink = spawnDrink;
+function nearVending(pos) {
+  for (const pr of game.phys.props.values()) if (pr.kind === 'vending' && !pr.broken && pr.vendFront && Math.hypot(pr.vendFront.x - pos.x, pr.vendFront.z - pos.z) < 1.3) return pr;
+  return null;
+}
+// phone pouch: take your phone out; scrolling it in class may get it confiscated by 陳老師
+const nearPhoneBag = (pos) => game.room.phoneBag && Math.hypot(game.room.phoneBag.x - pos.x, game.room.phoneBag.z - pos.z) < 1.2;
+function usePhone() {
+  const p = game.player, sc = game.schedule;
+  if (sc?.inClass && p.state === 'sit') {
+    const hr = game.homeroom, caught = hr?.alive && hr.pos.distanceTo(p.pos) < 9 && Math.random() < 0.35;
+    if (caught) {
+      game.hasPhone = false; game.speech(hr, '手機拿來！沒收！'); feed('📵 手機被陳老師沒收了（放回手機袋）'); game.addHeat(12);
+      game.score.phoneCaught = (game.score.phoneCaught || 0) + 1;
+    } else {
+      game.score.phoneSneak = (game.score.phoneSneak || 0) + 1;
+      feed(['📱 偷滑了一下 IG', '📱 偷看了一下群組', '📱 偷看了一下球賽比分', '📱 偷傳了一張梗圖給隔壁'][Math.random() * 4 | 0]);
+    }
+  } else feed(['📱 滑手機中…', '📱 群組又在吵', '📱 有人標記你'][Math.random() * 3 | 0]);
+}
+function interact() {
+  const p = game.player;
+  if (!p.held && nearPhoneBag(p.pos) && p.state === 'free') {
+    game.hasPhone = !game.hasPhone;
+    feed(game.hasPhone ? '📱 從手機袋拿出手機（坐下後按 ' + (isTouch ? '撿' : 'E') + ' 偷滑）' : '📱 把手機放回手機袋');
+    if (game.hasPhone && game.schedule?.inClass) { game.addHeat(5); feed('上課時間拿手機…老師在看喔'); }
+    return;
+  }
+  if (!p.held && game.hasPhone && p.state === 'sit') { usePhone(); return; }
+  if (p.held?.kind === 'drink' && p.state === 'free') { drink(p); return; }
+  if (p.held) { p.drop(); feed('放下了'); return; }
+  const vm = nearVending(p.pos);
+  if (vm && p.state === 'free') {
+    const t = vm.body.translation();
+    const pr = spawnDrink(new THREE.Vector3(t.x, 0.35, t.z + 0.55));
+    p.pick(pr); feed(`🥤 買了一罐<b>${pr.name}</b>（再按 ${isTouch ? '撿' : 'E'} 喝掉，也可以丟人）`); game.audio.thud?.(); return;
+  }
+  const prop = game.nearestPickable(p.pos.addScaledVector(p.forward, 0.4), 1.1);
+  if (prop) { p.pick(prop); if (prop.kind === 'chair') game.score.chair = 1; feed(`拿起了<b>${prop.name}</b>（${isTouch ? '拳＝揮、丟＝丟出去' : '左鍵揮、F 丟'}）`); }
+}
+function talk() {
+  const p = game.player;
+  const near = game.chars.filter((c) => c !== p && c.alive).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
+  if (!near || near.pos.distanceTo(p.pos) > 2.2) return;
+  const b = game.brains.find((x) => x.ch === near);
+  if (b.mode === 'fight') { game.speech(near, '現在才想講和？'); if (Math.random() < .35) { b.mode = 'idle'; b.target = null; b.anger = 0; game.speech(near, '…好啦算了'); } return; }
+  game.speech(near, say('talk')); b.talking = p; b.goal = null; b.t = 5; game.score.talks++;
+  p.play('Talk', 0.3);
+}
+
+// ---------------------------------------------------------------- camera
+const camRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+let rideZoom = 0, lastLookT = 0;
+function updateCamera(dt) {
+  const p = game.player;
+  // shadow frustum follows the player so the campus outside gets shadows too
+  const pp = p.pos; sun.target.position.set(Math.round(pp.x), 0, Math.round(pp.z)); sun.position.copy(sun.target.position).add(sunOff);
+  const focus = p.pos.add(new THREE.Vector3(0, 1.55, 0));
+  const back = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  focus.addScaledVector(right, 0.35);
+  // riding: pull back with speed and swing round behind the vehicle unless the player is steering the camera
+  const riding = p.state === 'ride';
+  rideZoom += ((riding ? 1.4 + p.rideSpeed * 0.12 : 0) - rideZoom) * Math.min(1, dt * 2);
+  if (riding && p.rideSpeed > 2 && performance.now() - lastLookT > 1200) {
+    let d = (p.facing + Math.PI) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    yaw += d * Math.min(1, dt * 1.6);
+  }
+  let dist = camDist + rideZoom;
+  camRay.origin = focus; camRay.dir = back;
+  const hit = game.phys.world.castRay(camRay, dist, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, undefined, undefined,
+    (col) => { const b = col.parent(); return !b || (b.isDynamic() && b.mass() > 20); });   // walls + big furniture block the camera
+  if (hit) dist = Math.max(0.4, hit.timeOfImpact - 0.15);
+  const want = focus.clone().addScaledVector(back, dist);
+  camera.position.lerp(want, 1 - Math.pow(0.0001, dt));
+  if (camera.position.distanceTo(want) > 2) camera.position.copy(want);
+  camera.lookAt(focus);
+  if (game.fx.shake > 0.002) camera.position.add(new THREE.Vector3((Math.random() - .5), (Math.random() - .5), (Math.random() - .5)).multiplyScalar(game.fx.shake));
+}
+
+// ---------------------------------------------------------------- HUD
+const v3 = new THREE.Vector3();
+const tagRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+const aiRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+// basketball: throwing a ball while facing a hoop within range lobs it at the ring (a little scatter, worse from far)
+game.aimShot = (ch) => {
+  const hoops = game.room.hoops; if (!hoops) return null;
+  const c = ch.chest, f = ch.forward;
+  for (const h of hoops) {
+    const d = h.clone().sub(c); const dh = Math.hypot(d.x, d.z);
+    if (dh > 9 || dh < 0.8 || (d.x * f.x + d.z * f.z) / dh < 0.6) continue;
+    const err = 0.012 + dh * 0.011;
+    const tgt = h.clone().add(new THREE.Vector3((Math.random() - .5) * 2, 0, (Math.random() - .5) * 2).multiplyScalar(err * dh));
+    const T = 0.55 + dh * 0.075, from = c.clone().addScaledVector(f, 0.55); from.y -= 0.1;
+    const v = tgt.sub(from);
+    game.shotT = gameT; game.shooter = ch;
+    return { x: v.x / T, y: (v.y + 0.5 * 9.81 * T * T) / T, z: v.z / T };
+  }
+  return null;
+};
+// score when a ball drops through a ring
+const ballPrevY = new Map();
+function checkHoops() {
+  const hoops = game.room.hoops; if (!hoops) return;
+  for (const pr of game.phys.props.values()) {
+    if (pr.kind !== 'ball' || pr.held) continue;
+    const t = pr.body.translation(), py = ballPrevY.get(pr); ballPrevY.set(pr, t.y);
+    if (py === undefined) continue;
+    for (const h of hoops) {
+      if (py > h.y && t.y <= h.y && Math.hypot(t.x - h.x, t.z - h.z) < 0.22) {
+        const v = pr.body.linvel(); pr.body.setLinvel({ x: v.x * 0.2, y: Math.min(v.y, -1), z: v.z * 0.2 }, true);
+        const who = pr.thrower;
+        if (who?.isPlayer) { game.score.baskets = (game.score.baskets || 0) + 1; feed(`🏀 <b>進球！</b>（${game.score.baskets} 球）`); }
+        else if (who && who.pos.distanceTo(game.player.pos) < 15) feed(`🏀 ${who.name} 投進了！`);
+        if (h.distanceTo(game.player.pos) < 20) { game.audio.done?.(); game.fx.burst(h.clone(), 0xff9a3d, 10, 2, 0.03, 0.5); }
+      }
+    }
+  }
+}
+// ---------------------------------------------------------------- report card (Tab / tap the score panel)
+function reportCard(show = null) {
+  let el = $('report');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'report'; el.className = 'panel';
+    el.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:300px;max-width:90vw;padding:18px 26px;font-size:15px;line-height:1.75;display:none;z-index:4;pointer-events:auto';
+    el.onclick = () => { el.style.display = 'none'; };
+    $('hud').appendChild(el);
+  }
+  const on = show ?? el.style.display === 'none';
+  if (!on) { el.style.display = 'none'; return; }
+  const S = game.score, sc = game.schedule;
+  const rows = [
+    ['打趴', S.ko], ['砸壞東西', S.broken], ['打破窗戶', S.glass], ['丟中人', S.throwHits], ['騎車撞人', S.rammed || 0],
+    ['投進籃球', S.baskets || 0], ['上完的課', S.classes || 0], ['跟同學聊天', S.talks], ['偷滑手機', S.phoneSneak || 0], ['被打趴', S.downs], ['被教官抓', S.caught || 0],
+  ];
+  const bad = S.ko * 3 + S.broken + S.glass * 2 + (S.rammed || 0) * 2 + (S.teacher || 0) * 10;
+  const good = (S.classes || 0) * 4 + (S.baskets || 0) + S.talks;
+  const title = (S.teacher || 0) ? '打倒教官的男人' : bad > 40 ? '霧峰農工傳說' : bad > 18 ? '學務處常客' : bad > 6 ? '有點皮' : good > 6 ? '模範生' : '普通高中生';
+  const conduct = Math.max(0, 85 - bad * 2 + good - (S.caught || 0) * 8) | 0;
+  el.innerHTML = `<div style="font-size:20px;font-weight:700;margin-bottom:6px">📋 今日成績單 <span style="font-size:13px;opacity:.7">第 ${(sc?.lesson || 0) + 1} 節</span></div>`
+    + `<div style="display:grid;grid-template-columns:auto auto;gap:0 24px">${rows.map(([k, v]) => `<span style="opacity:.8">${k}</span><b style="text-align:right">${v}</b>`).join('')}</div>`
+    + `<div style="margin-top:8px">操行成績 <b style="color:${conduct < 60 ? '#ff7a6a' : '#7dff9a'}">${conduct}</b>　稱號 <b style="color:#ffb05c">${title}</b></div>`
+    + (S.record?.length ? `<div style="margin-top:6px;font-size:13px;color:#ffb0a0">獎懲紀錄：${S.record.slice(-3).join('、')}</div>` : '')
+    + `<div style="font-size:12px;opacity:.6;margin-top:4px">任務 ${missionDone.size}/${MISSIONS.length}　·　點一下關閉</div>`;
+  el.style.display = 'block';
+}
+game.reportCard = reportCard;
+
+// photo key: render one clean frame, composite a small caption, save as PNG
+function takePhoto() {
+  renderer.render(scene, camera);
+  const src = renderer.domElement, c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  const x = c.getContext('2d'); x.drawImage(src, 0, 0);
+  const f = Math.round(c.height / 28);
+  x.font = `700 ${f}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; x.textAlign = 'right';
+  x.fillStyle = 'rgba(0,0,0,.45)'; x.fillText('霧峰農工模擬器', c.width - f * 0.8 + 2, c.height - f * 0.8 + 2);
+  x.fillStyle = '#fff'; x.fillText('霧峰農工模擬器', c.width - f * 0.8, c.height - f * 0.8);
+  c.toBlob((b) => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+    a.download = `wufeng-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  const fl = document.createElement('div'); fl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:.7;pointer-events:none;transition:opacity .4s;z-index:9';
+  document.body.appendChild(fl); requestAnimationFrame(() => { fl.style.opacity = '0'; }); setTimeout(() => fl.remove(), 500);
+  game.audio.shutter?.();
+  feed('📸 已存下截圖');
+}
+game.takePhoto = takePhoto;
+$('score').style.pointerEvents = 'auto'; $('score').style.cursor = 'pointer'; $('score').addEventListener('click', () => reportCard());
+// floating damage numbers
+const pops = [];
+game.popDamage = (ch, dmg, blocked) => {
+  if (dmg < 0.5 || ch.pos.distanceTo(camera.position) > 25) return;
+  const el = document.createElement('div');
+  const big = dmg >= 20;
+  el.textContent = blocked ? `擋 ${Math.round(dmg)}` : Math.round(dmg);
+  el.style.cssText = `position:absolute;pointer-events:none;font-weight:800;font-size:${big ? 26 : 19}px;color:${blocked ? '#bcd' : big ? '#ff4d3a' : '#ffd25c'};text-shadow:0 2px 4px #000,0 0 2px #000;transform:translate(-50%,-50%);white-space:nowrap`;
+  $('hud').appendChild(el);
+  pops.push({ el, p: ch.pos.add(new THREE.Vector3((Math.random() - .5) * 0.4, 1.9, 0)), t: 0 });
+};
+function updatePops(dt) {
+  const v = new THREE.Vector3();
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const o = pops[i]; o.t += dt; o.p.y += dt * 0.8;
+    if (o.t > 0.9) { o.el.remove(); pops.splice(i, 1); continue; }
+    v.copy(o.p).project(camera);
+    if (v.z > 1) { o.el.style.display = 'none'; continue; }
+    o.el.style.display = '';
+    o.el.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; o.el.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+    o.el.style.opacity = String(Math.min(1, (0.9 - o.t) * 3));
+  }
+}
+game.onCrash = (ch, sp) => {
+  if (ch !== game.player) return;
+  game.fx.shake = Math.max(game.fx.shake, Math.min(0.5, sp * 0.04)); game.audio.thud();
+  if (sp > 8.5) { ch.knockDown(ch.forward.multiplyScalar(-1)); feed('💥 撞牆了！'); }
+};
+game.rayStatic = (o, d, L) => { aiRay.origin = o; aiRay.dir = d; return game.phys.world.castRay(aiRay, L, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC); };
+function behindWall(c) {
+  const head = c.pos.add(new THREE.Vector3(0, 1.7, 0)), o = camera.position;
+  const d = head.clone().sub(o), L = d.length(); d.normalize();
+  tagRay.origin = o; tagRay.dir = d;
+  return !!game.phys.world.castRay(tagRay, L - 0.3, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
+}
+function updateHud(dt = 0.016) {
+  const p = game.player;
+  updatePops(dt);
+  game.minimap?.draw(yaw);
+  $('hp').firstElementChild.style.width = `${p.hp / p.maxHp * 100}%`;
+  $('st').firstElementChild.style.width = `${p.stamina}%`;
+  $('held').textContent = p.held ? `手上：${p.held.name}` : '';
+  const s = game.score;
+  $('score').innerHTML = `打趴 <b>${s.ko}</b>　砸壞 <b>${s.broken}</b>　被打趴 <b>${s.downs}</b>${s.teacher ? `　打倒教官 <b>${s.teacher}</b>` : ''}`;
+  // prompt
+  let prompt = '';
+  let veh = false;
+  if (p.held?.kind === 'drink' && p.state === 'free') prompt = `<b>${isTouch ? '撿' : 'E'}</b> 喝掉${p.held.name}`;
+  else if (!p.held && p.state === 'free' && nearPhoneBag(p.pos)) prompt = `<b>${isTouch ? '撿' : 'E'}</b> ${game.hasPhone ? '把手機放回手機袋' : '拿手機'}`;
+  else if (!p.held && p.state === 'sit' && game.hasPhone) prompt = `<b>${isTouch ? '撿' : 'E'}</b> 偷滑手機${game.schedule?.inClass ? '（小心老師）' : ''}`;
+  else if (!p.held && p.state === 'free' && nearVending(p.pos)) prompt = `<b>${isTouch ? '撿' : 'E'}</b> 買飲料（補血）`;
+  else if (p.held?.kind === 'ball' && game.room.hoops?.some((h) => Math.hypot(h.x - p.pos.x, h.z - p.pos.z) < 9)) prompt = `<b>${isTouch ? '丟' : 'F'}</b> 面向籃框投籃`;
+  else if (p.state === 'ride') prompt = `<b>${isTouch ? '下' : 'C'}</b> 下車　時速 ${Math.round(p.rideSpeed * 3.6)} km`;
+  else if (!p.held) {
+    const pr = game.nearestPickable(p.pos.addScaledVector(p.forward, 0.4), 1.1); if (pr) prompt = `<b>${isTouch ? '撿' : 'E'}</b> 拿起${pr.name}`;
+    if (pr && (pr.kind === 'bike')) { prompt += `　<b>${isTouch ? '騎' : 'C'}</b> 騎車`; veh = true; }
+    else if (!pr) for (const v of game.phys.props.values()) if (v.kind === 'scooter' && !v.broken && !v.sitter && v.group.position.distanceTo(p.pos) < 1.5) { prompt = `<b>${isTouch ? '騎' : 'C'}</b> 騎機車`; veh = true; break; }
+  }
+  const near = game.chars.find((c) => c !== p && c.alive && c.pos.distanceTo(p.pos) < 1.8);
+  if (near) prompt += `${prompt ? '　' : ''}<b>${isTouch ? '聊' : 'T'}</b> 跟${near.name}聊天`;
+  if (isTouch) { const sb = document.querySelector('#touch [data-a=sit], [data-a=sit]'); if (sb) sb.textContent = p.state === 'ride' ? '下' : veh ? '騎' : '坐'; }
+  $('prompt').innerHTML = prompt; $('prompt').style.display = prompt ? 'block' : 'none';
+  // name tags
+  for (const c of game.chars) {
+    if (c === p) continue;
+    const el = tagFor(c);
+    v3.copy(c.pos).y += 2.0; v3.project(camera);
+    const dist = c.pos.distanceTo(camera.position);
+    if (v3.z > 1 || dist > 14 || behindWall(c)) { el.style.display = 'none'; continue; }
+    el.style.display = 'block';
+    el.style.position = 'absolute';
+    el.style.left = `${(v3.x * .5 + .5) * innerWidth}px`; el.style.top = `${(-v3.y * .5 + .5) * innerHeight}px`;
+    el.style.transform = 'translate(-50%,-100%)';
+    const b = game.brains.find((x) => x.ch === c);
+    el.classList.toggle('hostile', b?.mode === 'fight' && b.target === p);
+    el.querySelector('.nm').textContent = c.name + (c.alive ? '' : '（趴）');
+    el.querySelector('.bar i').style.width = `${c.hp / c.maxHp * 100}%`;
+  }
+}
+
+// ---------------------------------------------------------------- loading
+let started = false;
+async function main() {
+  $('load').textContent = '載入物理引擎…';
+  game.phys = await Physics.init(scene);
+  game.phys.onBreak = (prop, pos, kind) => {
+    if (kind === 'glass') { game.audio.glass(); game.fx.burst(pos, 0xcfe8f0, 16, 3, 0.03, 0.8); }
+    else { game.audio.crack(); game.fx.burst(pos, 0x8a5a32, 14, 3, 0.04, 0.7); }
+    game.score.broken++; if (kind === 'glass') game.score.glass++;
+    game.addHeat(kind === 'glass' ? 10 : 6);
+    feed(kind === 'glass' ? '窗戶破了！' : `<b>${prop.name}</b> 被砸爛了`);
+    if (prop.kind === 'vending') { for (let i = 0; i < 6; i++) spawnDrink(pos.clone().add(new THREE.Vector3((Math.random() - .5) * 0.8, 0.6 + i * 0.12, 0.5))); feed('🥤 飲料噴出來了！'); game.addHeat(10); }
+    // the noise makes nearby people look / maybe angry at whoever is holding stuff
+  };
+  $('load').textContent = '蓋教室…';
+  game.room = buildClassroom(scene, game.phys);
+  game.phys.dbg = (m) => game.testLog(m);
+  game.nav = new Nav(game);
+  game.minimap = new Minimap(game, isTouch ? { size: 110, range: 28 } : {});
+
+  $('load').textContent = '載入角色…';
+  const fullRoster = await (await fetch('assets/chars/roster.json')).json();
+  // who you play: ?as=<id> or the last pick on the menu (any classmate; the default 主角 then joins the class)
+  const asId = new URLSearchParams(location.search).get('as') || localStorage.getItem('wufeng-as');
+  const pick = fullRoster.find((r) => r.id === asId && r.role === 'classmate');
+  if (pick) { for (const r of fullRoster) if (r.role === 'player') r.role = 'classmate'; pick.role = 'player'; }
+  {
+    const box = $('who'); box.innerHTML = '';
+    for (const r of fullRoster.filter((x) => x.role === 'player' || x.role === 'classmate')) {
+      const b = document.createElement('button'); b.textContent = r.name; b.className = r.role === 'player' ? 'on' : '';
+      b.onclick = (e) => { e.stopPropagation(); if (r.role === 'player') return; localStorage.setItem('wufeng-as', r.id); const u = new URL(location.href); u.searchParams.delete('as'); location.href = u.toString(); };
+      box.appendChild(b);
+    }
+  }
+  const roster = fullRoster.filter((r) => r.role !== 'other');
+  const later = fullRoster.filter((r) => r.role === 'other').slice(0, isTouch ? 3 : 99);   // phones: fewer extras
+  const temper = { azhe: 0.35, boyu: 0.7, xiaoguan: 0.9, chengen: 0.45, youting: 0.6 };
+  let i = 0, nDone = 0;
+  const gltfs = await Promise.all(roster.map((r) => loadGLB(`assets/chars/${r.id}/${r.id}.glb`)
+    .then((g) => { $('load').textContent = `載入角色… ${++nDone}/${roster.length}`; return g; })
+    .catch((e) => { console.warn('missing', r.id, e); if (r.role === 'player') throw e; return null; })));
+  // borrow another character's photo-projected uniform/shoes (same MPFB clothes -> same UVs)
+  const matsOf = (g) => { const m = new Map(); g?.scene.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) m.set(o.material.name.split('.').pop(), o); }); return m; };
+  for (const [k, r] of roster.entries()) {
+    const di = roster.findIndex((x) => x.id === r.suit_from); if (!r.suit_from || !gltfs[k] || !gltfs[di]) continue;
+    const src = matsOf(gltfs[di]), dst = matsOf(gltfs[k]);
+    for (const part of ['male_casualsuit02', 'shoes04']) if (src.get(part) && dst.get(part)) dst.get(part).material = src.get(part).material;
+  }
+  for (const [k, r] of roster.entries()) {
+    const gltf = gltfs[k]; if (!gltf) continue;
+    if (r.role === 'player') {
+      const ch = new Character(game, gltf, { id: r.id, name: r.name, player: true, pos: game.room.spawns.player, facing: Math.PI, hp: 120 });
+      game.player = ch; game.chars.push(ch);
+      $('pname').textContent = r.name;
+    } else if (r.role === 'homeroom') {
+      const ch = new Character(game, gltf, { id: r.id, name: r.name, pos: new THREE.Vector3(5.8, 0, -7.5), facing: Math.PI, hp: 80 });
+      ch.formal = true; game.chars.push(ch); game.brains.push(new HomeroomBrain(game, ch)); game.homeroom = ch;
+    } else if (r.role === 'teacher') {
+      const ch = new Character(game, gltf, { id: r.id, name: r.name, pos: new THREE.Vector3(5.7, 0, -11.5), facing: 0, hp: 260 });
+      ch.power = 1.6;
+      ch.formal = true; game.chars.push(ch); game.brains.push(new TeacherBrain(game, ch)); game.teacher = ch;
+    } else {
+      const sp = game.room.spawns.npc[i++ % game.room.spawns.npc.length];
+      const ch = new Character(game, gltf, { id: r.id, name: r.name, pos: sp, facing: Math.random() * 6 });
+      game.chars.push(ch); game.brains.push(new Brain(game, ch, temper[r.id] ?? 0.5));
+    }
+  }
+  // students from other classes stream in after the game is playable (they're only out on the avenue)
+  for (const r of later) {
+    loadGLB(`assets/chars/${r.id}/${r.id}.glb`).then((gltf) => {
+      const ch = new Character(game, gltf, { id: r.id, name: r.name, pos: game.campusPoint(), facing: Math.random() * 6 });
+      const b = new Brain(game, ch, 0.35 + Math.random() * 0.4); b.outdoor = true; b.special = true;
+      ch.other = true; game.chars.push(ch); game.brains.push(b);
+    }).catch((e) => console.warn('missing', r.id, e));
+  }
+  game.setBoard = game.room.setBoard;
+  game.schedule = new Schedule(game);
+  game.setDayTime = game_setDayTime;
+  // the player attacking someone (even a miss nearby) provokes them
+  const pl = game.player;
+  pl.onHurt = () => {};
+  yaw = 0; // camera behind player looking at blackboard (-Z)
+  $('start').disabled = false; $('start').textContent = '開始';
+  $('load').textContent = isTouch ? '手機：左下搖桿移動（推到底＝跑），右邊滑動轉視角，右下按鈕出拳/防禦/撿/丟' : '點開始後滑鼠會被鎖定，按 Esc 解除';
+  document.body.dataset.stage = 'ready';
+  if (AUTO) start();
+}
+function start() {
+  started = true; document.body.classList.add('playing'); $('menu').style.display = 'none'; $('cross').style.display = 'block';
+  if (isTouch) {
+    touch = setupTouch({
+      onLook: (dx, dy) => { lastLookT = performance.now(); yaw -= dx * 0.006; pitch = THREE.MathUtils.clamp(pitch + dy * 0.005, -0.6, 1.1); },
+      actions: {
+        attack: () => game.player.attack(), roll: () => game.player.roll(moveDir()), jump: () => game.player.jump(),
+        pick: interact, throw: () => { game.player.facing = yaw + Math.PI; game.player.throwHeld(); },
+        talk, sit: sitToggle, dance: () => game.player.dance(),
+      },
+    });
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else if (!AUTO) try { renderer.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* not allowed here */ }
+  game.audio.resume(); game.audio.ambience();
+  feed('下課了！教室裡的東西都可以撿、可以砸。');
+}
+$('start').addEventListener('click', start);
+if (missionDone.size && $('reset')) {
+  $('reset').style.display = 'inline';
+  $('reset').textContent = `已完成 ${missionDone.size}/${MISSIONS.length} 個任務 · 重設進度`;
+  $('reset').onclick = (e) => { e.preventDefault(); localStorage.removeItem(SAVE_KEY); missionDone.clear(); $('reset').style.display = 'none'; };
+}
+
+// ---------------------------------------------------------------- loop
+const clock = new THREE.Timer();
+let stepAcc = 0, ambT = 0;
+let acc = 0, gameT = 0;
+const testLog = (m) => { if (!AUTO) return; let e = document.getElementById('testlog'); if (!e) { e = document.createElement('pre'); e.id = 'testlog'; e.style.cssText = 'position:fixed;right:8px;bottom:8px;color:#ff0;font-size:11px;z-index:9;max-height:40vh;overflow:hidden;background:rgba(0,0,0,.5)'; document.body.appendChild(e); } e.textContent += `${gameT.toFixed(2)} ${m}\n`; };
+game.testLog = testLog;
+function frame() {
+  requestAnimationFrame(frame);
+  clock.update(); let dt = Math.min(clock.getDelta(), 1 / 20);
+  if (!game.player) { renderer.render(scene, camera); return; }
+  if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
+  const p = game.player;
+  const frozen = game.freeze || (AUTO && params.get('freeze') && gameT > parseFloat(params.get('freeze')));
+  if (started && (locked || AUTO || isTouch) && !frozen) {
+    gameT += dt;
+    const input = { move: moveDir(), run: keys.has('ShiftLeft') || keys.has('ShiftRight') || !!touch?.run, face: yaw + Math.PI };
+    const guarding = mouseR || !!touch?.guard;
+    if (p.state === 'attack' || guarding) {
+      input.lock = true;
+      // soft aim: snap toward the nearest standing person in front of the camera
+      const fw = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      let best = null, bs = 0;
+      for (const c of game.chars) {
+        if (c === p || !c.alive) continue;
+        const d = c.pos.sub(p.pos); d.y = 0; const L = d.length();
+        if (L > 2.4) continue;
+        const sc = d.normalize().dot(fw) - L * 0.15;
+        if (d.dot(fw) > 0.35 && sc > bs) { bs = sc; best = c; }
+      }
+      if (best) { const d = best.pos.sub(p.pos); input.face = Math.atan2(d.x, d.z); }
+    }
+    p.guard(guarding && p.alive);
+    if ((mouseL || touch?.attackHeld) && p.state === 'free' && !p.held) p.attack();
+    if (p.state !== 'down') p.update(dt, input); else p.update(dt, { move: new THREE.Vector3() });
+    for (const b of game.brains) b.update(dt);
+    updateHeat(dt); updateMissions(); game.schedule.update(dt); checkHoops();
+    {
+      const p = game.player, out = p.pos.x > 7.3 || p.pos.z > 14.3 || p.pos.z < -14.3;
+      game.audio.engine(p.state === 'ride' ? p.ride?.kind : null, p.rideSpeed || 0);
+      if (p.pos.z > 41) game.score.gate = true;
+      if (p.state === 'ride' && p.rideSpeed > 3) {
+        const f = p.forward;
+        for (const c of game.chars) {
+          if (c === p || !c.alive || c.state === 'down' || c.invuln > 0) continue;
+          const d = c.pos.clone().sub(p.pos); d.y = 0;
+          const ahead = d.dot(f), side = Math.abs(d.x * f.z - d.z * f.x);
+          if (ahead > -0.2 && ahead < 1.2 && side < 0.6) {
+            const dmg = p.rideSpeed * (p.ride.kind === 'scooter' ? 3.2 : 2.2);
+            const dir = f.clone().add(new THREE.Vector3(0, 0, 0)).normalize();
+            c.takeHit(dmg, dir, p, true);
+            if (c.alive && p.rideSpeed > 6 && c.state !== 'down') c.knockDown(dir);
+            if (!c.alive) { game.score.ko++; feed(`你騎車把 <b>${c.name}</b> 撞趴了！`); game.audio.ko(); }
+            game.fx.hit(c.chest, false); game.audio.heavy(); game.fx.shake = Math.max(game.fx.shake, 0.25);
+            game.score.dmg += dmg; game.score.rammed = (game.score.rammed || 0) + 1;
+            game.addHeat(c === game.teacher || c === game.homeroom ? 30 : 14);
+            game.brains.find((b) => b.ch === c)?.provoke?.(p, 60);
+            p.rideSpeed *= 0.55;
+          }
+        }
+      }
+      if (p.pos.z > 46.5 && game.stars() >= 2 && !game.score.ditch) { game.score.ditch = true; game.speech(game.teacher, '給我回來！！'); }
+      const hs = Math.hypot(p.vel.x, p.vel.z);
+      if (p.grounded !== false && hs > 0.5 && p.state !== 'sit') { stepAcc += hs * dt; if (stepAcc > (hs > 3 ? 1.15 : 0.75)) { stepAcc = 0; game.audio.step(out); } }
+      ambT -= dt; if (ambT <= 0) { ambT = 1; game.audio.setAmbience(out, !out && !game.schedule.inClass); }
+    }
+    game.phys.step(dt);
+    game.nav.update(dt);
+    thrownHits();
+    for (const f of game.room.fans) f.rotation.y += dt * 9;
+  } else if (AUTO && !started) {
+    // nothing
+  }
+  if (AUTO && params.get('script') && !frozen) autoScript(dt);
+  game.fx.update(dt);
+  if (game.camOverride) { camera.position.copy(game.camOverride.pos); camera.lookAt(game.camOverride.at); }
+  else if (!started && !AUTO) {
+    // title screen: slow fly-around over the palm avenue
+    const a = performance.now() * 0.00005;
+    camera.position.set(13 + Math.sin(a) * 34, 21 + Math.sin(a * 2.3) * 2, 12 + Math.cos(a) * 40);
+    camera.lookAt(12, 2, 8);
+  } else updateCamera(dt);
+  updateHud(dt);
+  cullProps(dt);
+  renderer.render(scene, camera);
+}
+// small props far from the camera are not worth a draw call each (a chair is ~8 meshes)
+const CULL = { chair: 30, desk: 32, bag: 22, books: 20, pencil: 16, bottle: 18, drink: 22, cone: 45, trash: 40, pot: 50, bike: 55, scooter: 60, broom: 25, pan: 20, ball: 45 };
+let cullT = 0;
+function cullProps(dt) {
+  if ((cullT -= dt) > 0) return; cullT = 0.2;
+  const c = camera.position;
+  for (const pr of game.phys.props.values()) {
+    const r = CULL[pr.kind]; if (!r) continue;
+    const t = pr.body.translation(), dx = t.x - c.x, dz = t.z - c.z;
+    pr.group.visible = pr.held || dx * dx + dz * dz < r * r;
+  }
+}
+main().then(frame).catch((e) => { $('load').textContent = '載入失敗：' + e.message; console.error(e); document.body.dataset.stage = 'error:' + e.message; });
+
+// ---------------------------------------------------------------- headless test driver
+let autoT = 0;
+function autoScript(dt) {
+  autoT += dt;
+  const s = params.get('script');
+  const p = game.player;
+  if (s === 'fight') {
+    const t = game.chars[1]; if (!t) return;
+    if (autoT < 0.1) { t.body.setTranslation({ x: p.pos.x, y: 1, z: p.pos.z - 1.0 }, true); }
+    yaw = 0.0; p.facing = Math.PI;
+    if (autoT > 0.5 && autoT < 6 && Math.floor(autoT * 3) !== Math.floor((autoT - dt) * 3)) p.attack();
+  }
+  if (s === 'smash') {
+    if (autoT < 0.1) { const pr = game.nearestPickable(p.pos, 3); if (pr) p.pick(pr); }
+    if (autoT > 1 && autoT < 1.1) p.throwHeld();
+  }
+  if (s === 'cam') { yaw = parseFloat(params.get('yaw') || '0'); pitch = parseFloat(params.get('pitch') || '0.25'); camDist = parseFloat(params.get('dist') || '3.2'); }
+}
