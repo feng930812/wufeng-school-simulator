@@ -58,9 +58,9 @@ export class Nav {
         const qq = new THREE.Quaternion(q.x, q.y, q.z, q.w);
         let mx = 0, mz = 0;
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) { v.set(sx * h.x, 0, sz * h.z).applyQuaternion(qq); mx = Math.max(mx, Math.abs(v.x)); mz = Math.max(mz, Math.abs(v.z)); }
-        mx += R * 0.8; mz += R * 0.8;
+        const px = mx + 0.06, pz = mz + 0.06; mx += R * 0.8; mz += R * 0.8;      // 3 = in the furniture itself, 2 = brushing past it
         for (let x = t.x - mx; x <= t.x + mx + 1e-6; x += CELL * 0.5) for (let z = t.z - mz; z <= t.z + mz + 1e-6; z += CELL * 0.5) {
-          const i = this.idx(x, z); if (i >= 0) this.grid[i] = 2;
+          const i = this.idx(x, z); if (i >= 0 && this.grid[i] !== 1) { const c = X0 + (i % NX + 0.5) * CELL, e = Z0 + (((i / NX) | 0) + 0.5) * CELL; this.grid[i] = Math.max(this.grid[i], Math.abs(c - t.x) < px && Math.abs(e - t.z) < pz ? 3 : 2); }
         }
         void r;
       }
@@ -82,7 +82,7 @@ export class Nav {
   // returns array of world points (excluding start), or null if no path / off-grid
   path(from, to) {
     if (!this.inside(from) || !this.inside(to)) return null;
-    const s = this.nearestFree(this.idx(from.x, from.z)), g = this.nearestFree(this.idx(to.x, to.z));
+    const i0 = this.idx(from.x, from.z), s = i0 >= 0 && this.grid[i0] !== 1 ? i0 : this.nearestFree(i0), g = this.nearestFree(this.idx(to.x, to.z));
     if (s < 0 || g < 0) return null;
     if (s === g) return [to.clone()];
     const N = NX * NZ;
@@ -101,9 +101,9 @@ export class Nav {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dz) continue;
         const x = cx + dx, z = cz + dz; if (x < 0 || z < 0 || x >= NX || z >= NZ) continue;
-        const n = z * NX + x; if (this.grid[n] || closed[n]) continue;
-        if (dx && dz && (this.grid[cz * NX + x] || this.grid[z * NX + cx])) continue;   // no corner cutting
-        const ng = gs[cur] + (dx && dz ? 1.414 : 1);
+        const n = z * NX + x; if (this.grid[n] === 1 || closed[n]) continue;
+        if (dx && dz && (this.grid[cz * NX + x] === 1 || this.grid[z * NX + cx] === 1)) continue;   // no corner cutting
+        const ng = gs[cur] + (dx && dz ? 1.414 : 1) * (this.grid[n] === 3 ? 40 : this.grid[n] ? 4 : 1);            // furniture: squeeze past only when there is no other way
         if (ng < gs[n]) { gs[n] = ng; came[n] = cur; open.push([ng + hfn(n), n]); }
       }
     }
@@ -155,16 +155,16 @@ class OutNav {
   }
   clear(ax, az, bx, bz) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) * 3); for (let k = 1; k < n; k++) if (!this.free(ax + (bx - ax) * k / n, az + (bz - az) * k / n)) return false; return true; }
   path(from, to) {
-    const s = this.nearest(from.x, from.z), g = this.nearest(to.x, to.z); if (s < 0 || g < 0) return null;
+    const s = this.nearest(from.x, from.z); let g = this.nearest(to.x, to.z); if (s < 0 || g < 0) return null;
     if (s === g) return [to.clone().setY(0)];
     const { grid, cost, came, seen, done } = this, run = ++this.run, gx = g % OW, gz = (g / OW) | 0;
     const h = (i) => { const dx = Math.abs(i % OW - gx), dz = Math.abs(((i / OW) | 0) - gz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
     const hk = [], hv = [];                                            // binary heap
     const push = (k, v) => { let i = hk.length; hk.push(k); hv.push(v); while (i) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; };
     const pop = () => { const r = hv[0], k = hk.pop(), v = hv.pop(), n = hk.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; } hk[i] = k; hv[i] = v; } return r; };
-    cost[s] = 0; came[s] = -1; seen[s] = run; push(h(s), s); let found = false;
+    cost[s] = 0; came[s] = -1; seen[s] = run; push(h(s), s); let found = false, near = s;
     while (hk.length) {
-      const c = pop(); if (done[c] === run) continue; done[c] = run; if (c === g) { found = true; break; }
+      const c = pop(); if (done[c] === run) continue; done[c] = run; if (c === g) { found = true; break; } if (h(c) < h(near)) near = c;
       const cx = c % OW, cz = (c / OW) | 0;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         const a = cx + dx, b = cz + dz; if (!dx && !dz || a < 0 || b < 0 || a >= OW || b >= OH) continue;
@@ -173,11 +173,11 @@ class OutNav {
         seen[n] = run; cost[n] = nc; came[n] = c; push(nc + h(n), n);
       }
     }
-    if (!found) return null;
+    const whole = found; if (!found) { if (near === s) return null; g = near; }                // walled off: get as close as possible
     const pts = []; for (let c = g; c !== s; c = came[c]) pts.push(new THREE.Vector3(c % OW + 0.5 + OX, 0, ((c / OW) | 0) + 0.5 + OZ)); pts.reverse();
     const out = []; let ax = s % OW + 0.5 + OX, az = ((s / OW) | 0) + 0.5 + OZ;
     for (let k = 0; k < pts.length; k++) { const n = pts[k + 1]; if (!n || !this.clear(ax, az, n.x, n.z)) { out.push(pts[k]); ax = pts[k].x; az = pts[k].z; } }
-    if (this.free(to.x, to.z)) out[out.length - 1] = to.clone().setY(0);
+    if (whole && this.free(to.x, to.z)) out[out.length - 1] = to.clone().setY(0);
     return out;
   }
 }
@@ -192,14 +192,20 @@ export class Follower {
     if (fin && !gin && Math.hypot(from.x - EXIT.x, from.z - EXIT.z) < 0.9) { this.pts = null; return goal; }   // out the door
     this.outside = !fin;
     if (!fin) {
-      if (gin && Math.hypot(from.x - EXIT.x, from.z - EXIT.z) < 0.8) { this.pts = null; return null; }
-      const to = gin ? EXIT : goal;
-      if (!this.opts || !this.ogoal || Math.hypot(this.ogoal.x - to.x, this.ogoal.z - to.z) > 1.5 || this.t <= 0) { this.ogoal = to.clone(); this.t = 2.5 + Math.random(); this.opts = nav.out.path(from, to); this.pts = null; }
+      const de = Math.hypot(from.x - EXIT.x, from.z - EXIT.z);
+      if (gin && (de < 0.8 || this.entering && de < 4)) {                     // from the mouth of the corridor along the indoor path, until we are inside
+        if (!this.entering || !this.pts) { this.entering = true; this.pts = nav.path(EXIT, goal); }
+        const P = this.pts; if (!P?.length) { this.entering = false; return null; }
+        while (P.length > 1 && Math.hypot(P[0].x - from.x, P[0].z - from.z) < 0.4) P.shift(); return P[0];
+      }
+      this.entering = false;
+      const to = gin ? EXIT : goal; if (nav.out.free(from.x, from.z)) (this.lastFree ||= from.clone()).copy(from);      // close to a wall: plan from the side we are on
+      if (!this.opts || !this.ogoal || Math.hypot(this.ogoal.x - to.x, this.ogoal.z - to.z) > 1.5 || this.t <= 0) { this.ogoal = to.clone(); this.t = 2.5 + Math.random(); this.opts = nav.out.path(!nav.out.free(from.x, from.z) && this.lastFree?.distanceTo(from) < 2.5 ? this.lastFree : from, to); this.pts = null; }
       const P = this.opts; if (!P || !P.length) return null;
       while (P.length > 1 && Math.hypot(P[0].x - from.x, P[0].z - from.z) < 0.7) P.shift();
       return P.length === 1 ? to : P[0];
     }
-    this.opts = null;
+    this.opts = null; if (this.entering) { this.entering = false; this.pts = null; }
     if (!this.goal || this.goal.distanceTo(goal) > 0.5 || this.t <= 0 || !this.pts) {
       this.goal = goal.clone(); this.t = 1.0;
       this.pts = nav.path(from, goal);

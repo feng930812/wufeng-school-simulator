@@ -5,8 +5,11 @@
 import * as THREE from 'three';
 import { box } from './physics.js';
 import * as T from './textures.js';
+import { CAST, PLAYER_SEAT } from './cast.js';
+import { groundColliders } from './qingfeng.js';
 import { buildCampus, mergeStatic } from './campus.js';
 
+const TAKEN = new Set([PLAYER_SEAT, ...Object.values(CAST).map((c) => c.seat)]);
 export const ROOM = { W: 9, D: 11, H: 3.2 };
 
 function std(color, opts = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...opts }); }
@@ -42,7 +45,7 @@ export function buildClassroom(scene, phys) {
   mats.floor.map.repeat.set(W / 0.6, D / 0.6);
   const floor = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), mats.floor));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  phys.addStaticBox(200, 0.5, 200, { x: 5, y: -0.5, z: -55 });         // whole world ground
+  groundColliders(phys);                                                // whole world ground, with the basement of 晴峰樓
   const ceil = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), mats.ceil));
   ceil.rotation.x = Math.PI / 2; ceil.position.y = H;
   phys.addStaticBox(hw, 0.1, hd, { x: 0, y: H + 0.1, z: 0 });
@@ -225,8 +228,9 @@ export function buildClassroom(scene, phys) {
     info.desks.push(desk);
     const chair = makeChair(phys, mats, new THREE.Vector3(x + jitter(), 0, z + 0.48), (Math.random() - .5) * 0.3);
     info.seats.push({ chair, desk, pos: new THREE.Vector3(x, 0, z + 0.48) });
+    info.make = { chair: (p, yaw) => makeChair(phys, mats, p, yaw), desk: (p) => makeDesk(phys, mats, p, { w: 0.6, d: 0.45 }) };       // replacements
     // clutter
-    const r = Math.random();
+    const r = TAKEN.has(n) ? 1 : Math.random();               // desks of our classmates stay clear, they work there
     if (r < 0.35) makeBag(phys, mats, new THREE.Vector3(x + 0.1, 0.78, z));
     else if (r < 0.6) makeBooks(phys, new THREE.Vector3(x - 0.05, 0.76, z));
     else if (r < 0.7) makeBottle(phys, new THREE.Vector3(x + 0.2, 0.78, z - 0.1));

@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { RAPIER, G_CHAR, G_GHOST, G_HELD, G_THROWN } from './physics.js';
+import { Poser } from './pose.js';
+import { dress } from './uniform.js';
+import { RAPIER, G_CHAR, G_STROLL, G_GHOST, G_HELD, G_THROWN } from './physics.js';
 
 const loader = new GLTFLoader();
 const cache = new Map();
@@ -11,12 +13,25 @@ export function loadGLB(url) {
   return cache.get(url);
 }
 
-const RADIUS = 0.26, HALF = 0.62;           // capsule: total height ~1.76
+export const SPEED = { player: [2.15, 4.9], npc: [1.85, 4.5] };          // walk, run (m/s)
+const BODY = 0.5;                            // how close two people's centres may get
+const RADIUS = 0.22, HALF = 0.66;           // capsule: total height ~1.76
+const SEAT_TOP = 0.46;                       // classroom chair
 const ONE_SHOT = new Set(['Punch', 'Punch2', 'HitBody', 'HitHead', 'Death', 'Roll', 'PickUp', 'Throw', 'Swing',
   'JumpStart', 'JumpLand', 'SitDown', 'StandUp', 'Interact']);
 
 const _fq = new THREE.Quaternion();
 
+// where the pelvis sits in the Sit clip (metres in front of / above the model origin); the chair has to be put exactly under it
+function seatOffset(gltf, ch) {
+  if (gltf.userData.seat) return gltf.userData.seat;
+  const clip = gltf.animations.find((c) => c.name === 'Sit'), p = ch.model.getObjectByName('pelvis'); if (!clip || !p) return { f: 0, y: 0 };
+  const mx = new THREE.AnimationMixer(ch.model), a = mx.clipAction(clip); a.play(); mx.update(0.01); ch.model.updateMatrixWorld(true);
+  const v = new THREE.Vector3().setFromMatrixPosition(p.matrixWorld); a.stop(); mx.uncacheRoot(ch.model);
+  return (gltf.userData.seat = { f: v.z, y: v.y });
+}
+
+const _sv = new THREE.Vector3(), _ha = new THREE.Vector3(), _fa = new THREE.Vector3(), _ax = new THREE.Vector3(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _qd = new THREE.Quaternion();
 export class Character {
   static ARM_RELAX = { axis: new THREE.Vector3(0, 0, 1), angle: -0.27, sign: -1 };
   constructor(game, gltf, opts) {
@@ -30,12 +45,17 @@ export class Character {
       if (o.isMesh) {
         o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
         for (const m of [].concat(o.material)) if (m.side === THREE.DoubleSide) m.shadowSide = THREE.FrontSide;
+        if (/mask/i.test(o.material.name || '')) Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -80 });                   // no nose poking through
+        if (/eyebrow/.test(o.material.name || '')) { Object.assign(o.material, { alphaTest: 0.08, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -60 }); o.castShadow = false; }      // the thin strip sinks into the brow
       }
     });
+    if (opts.look) dress(this.model, opts.look);
+    this.look = opts.look; this.poser = new Poser(this); this.vis = new THREE.Vector3(); this.sitOff = seatOffset(gltf, this);
     this.hand = this.model.getObjectByName('hand_r') || this.model;
     // retargeted clips hold the arms ~25° out from the body; pull them in after the mixer runs
     this.arms = ['upperarm_l', 'upperarm_r'].map((n) => this.model.getObjectByName(n)).filter(Boolean);
     this.handL = this.model.getObjectByName('hand_l') || this.model;
+    this.legs = ['l', 'r'].map((s) => ['thigh_', 'foot_'].map((n) => this.model.getObjectByName(n + s))).filter((l) => l[0] && l[1]); this.stand = 0;
     this.head = this.model.getObjectByName('head') || this.model;
     this.findFingers();
     this.mixer = new THREE.AnimationMixer(this.model);
@@ -156,6 +176,22 @@ export class Character {
     const k = ['attack', 'guard', 'hit', 'throw', 'pick', 'down'].includes(this.state) ? 0.35 : 1;
     this.arms.forEach((b, i) => b.rotateOnAxis(R.axis, R.angle * k * (i ? R.sign : 1)));
   }
+  // the idle clips stand with the feet far apart, ready to fight: bring them under the hips while just standing around
+  relaxLegs(dt) {
+    const on = this.state === 'free' && ['Idle', 'Talk'].includes(this.curName) && this.brain?.mode !== 'fight' && !this.match; this.stand += ((on ? 1 : 0) - this.stand) * Math.min(1, dt * 6);
+    let drop = 0; if (this.stand > 0.02) {
+      const fwd = this.forward, side = _sv.set(fwd.z, 0, -fwd.x), root = this.root.position; this.model.updateWorldMatrix(true, true);
+      for (const [thigh, foot] of this.legs) {
+        const h = _ha.setFromMatrixPosition(thigh.matrixWorld), f = _fa.setFromMatrixPosition(foot.matrixWorld), len = Math.max(0.3, h.y - f.y), hs = h.dot(side) - root.dot(side), fs = f.dot(side) - root.dot(side), hf = h.dot(fwd) - root.dot(fwd), ff = f.dot(fwd) - root.dot(fwd);
+        const a = (Math.atan2(fs - hs, len) - Math.atan2(Math.sign(hs) * 0.035, len)) * 0.85 * this.stand, b = Math.atan2(ff - hf, len) * 0.45 * this.stand, keep = foot.getWorldQuaternion(_qa);
+        // turn the whole leg about the hip (world axes), then put the foot back flat
+        const q = _qb.setFromAxisAngle(_ax.copy(fwd), -a).multiply(_qc.setFromAxisAngle(_ax.copy(side), b)), par = thigh.parent.getWorldQuaternion(_qd), y0 = f.y;
+        thigh.quaternion.premultiply(par.clone().invert().multiply(q).multiply(par)); thigh.updateWorldMatrix(false, true);
+        foot.quaternion.copy(foot.parent.getWorldQuaternion(_qd).invert().multiply(keep)); drop = Math.max(drop, y0 - _fa.setFromMatrixPosition(foot.matrixWorld).y);
+      }
+    }
+    this.model.position.y = drop;
+  }
   // damage from another character / object. dir = push direction (world, horizontal)
   takeHit(dmg, dir, from, heavy = false) {
     if (this.state === 'down' || this.invuln > 0) return false;
@@ -174,7 +210,7 @@ export class Character {
     this.hp = Math.max(0, this.hp - dmg);
     this.game.testLog?.(`${from?.name}->${this.name} dmg ${dmg.toFixed(1)} hp ${this.hp.toFixed(0)} ${blocked ? 'BLOCK' : ''}`);
     this.game.popDamage?.(this, dmg, blocked);
-    this.lastAttacker = from;
+    this.lastAttacker = from; this.hurtAt = performance.now();
     if (this.held && !blocked) this.drop();
     this.onHurt?.(from, dmg, blocked);
     if (this.hp <= 0) { this.knockDown(dir); return true; }
@@ -246,7 +282,7 @@ export class Character {
     let speed = 0;
     if (this.state === 'free' && input.move.lengthSq() > 0.001) {
       const run = input.run && this.stamina > 1;
-      speed = run ? 4.2 : 1.6;
+      const S = this.isPlayer ? SPEED.player : SPEED.npc; speed = run ? S[1] : S[0];
       if (this.held && this.held.body.mass() > 6) speed *= 0.7;
       if (run && !(this.boost > 0)) this.stamina = Math.max(0, this.stamina - dt * 12);
       want.copy(input.move).multiplyScalar(speed);
@@ -268,14 +304,26 @@ export class Character {
     want.add(this.knock); this.knock.multiplyScalar(Math.pow(0.02, dt));
     this.vel.lerp(want, Math.min(1, dt * (this.state === 'free' ? 10 : 6)));
 
-    if (this.state === 'sit') { this.updateCombat(dt); this.root.rotation.y = this.facing; this.mixer.update(dt); this.relaxArms(); this.poseHands(dt); this.sync(); return; }
+    if (this.state === 'sit') { this.updateCombat(dt); this.root.rotation.y = this.facing; this.animate(dt); return; }
     if (this.state === 'ride') { this.updateRide(dt, input); return; }
     // gravity
     this.vy -= 9.81 * dt;
-    const delta = { x: this.vel.x * dt, y: this.vy * dt, z: this.vel.z * dt };
-    this.cc.computeColliderMovement(this.collider, delta, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined,
-      (col) => !(this.held && col.parent() === this.held.body));
-    const mv = this.cc.computedMovement();
+    const delta = { x: this.vel.x * dt, y: this.vy * dt, z: this.vel.z * dt }, L0 = this.yieldTo(delta, dt);
+    // people are kept apart by yieldTo(), not by the controller: two kinematic capsules that overlap get thrown apart at any speed
+    this.through = Math.max(0, (this.through || 0) - dt);
+    // strolling: furniture stays put. Classmates thread the aisles without touching it; for the player it is solid. Running, fighting and falling shove it.
+    const calm = this.calm(), g = calm ? G_STROLL : G_CHAR; if (g !== this.group) { this.group = g; this.collider.setCollisionGroups(g); this.cc.setApplyImpulsesToDynamicBodies(!calm); }
+    const solid = (col) => {
+      if (col.userData?.char) return false; const b = col.parent(); if (this.held && b === this.held.body) return false;
+      if (calm && b) { const pr = this.game.phys.props.get(b.handle); if (pr && (pr.furn ? !this.isPlayer : b.mass() < 4)) return false; }
+      if (this.through > 0 && b && (b.isDynamic() && b.mass() < 35 || this.game.phys.props.get(b.handle)?.furn)) return false;                  // somebody wedged in the furniture squeezes through
+      return true;
+    };
+    this.cc.computeColliderMovement(this.collider, delta, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, solid);
+    if (this.isPlayer && calm) this.wedged(input.move.lengthSq() > 0.04, dt);
+    const mv = this.cc.computedMovement(), L1 = Math.hypot(mv.x, mv.z);
+    if (L1 > L0 + 0.002) { const k = (L0 + 0.002) / L1; mv.x *= k; mv.z *= k; }                    // never faster than asked
+    if (L0 > 0.004 && L1 < L0 * 0.2) this.unsink(mv, delta, solid);
     const t = this.body.translation();
     this.body.setNextKinematicTranslation({ x: t.x + mv.x, y: t.y + mv.y, z: t.z + mv.z });
     const wasGrounded = this.grounded;
@@ -299,9 +347,63 @@ export class Character {
 
     this.updateCombat(dt);
     this.root.rotation.y = this.facing;
-    this.mixer.update(dt); this.relaxArms(); this.poseHands(dt);
-    this.sync();
+    this.animate(dt);
     this.updateHeld();
+  }
+
+  calm() {
+    if (this.held || !['free', 'standup', 'pick', 'land'].includes(this.state) || this.knock.lengthSq() > 0.3) return false;
+    if (!this.isPlayer) return this.brain?.mode !== 'fight';
+    return Math.hypot(this.vel.x, this.vel.z) < SPEED.player[0] + 0.5 && !this.game.furniture?.mess(this.pos);
+  }
+  // The controller gives up (moves nothing at all) when it starts out touching two things at once or a few centimetres inside the floor.
+  // Then: out of the floor and walls along the contacts, and on with a slightly thinner body if the way is really free.
+  unsink(mv, delta, solid) {
+    const C = this.collider, W = this.game.phys.world, o = C.translation(), r0 = { x: 0, y: 0, z: 0, w: 1 }, hit = [];
+    W.intersectionsWithShape(o, r0, new RAPIER.Capsule(HALF, RADIUS), (c) => { if (!c.parent() && !c.isSensor()) hit.push(c); return true; }, undefined, undefined, C);
+    for (const c of hit) { const k = C.contactCollider(c, 0.03); if (!k) continue; const d = Math.min(k.normal1.y < -0.7 ? 0.12 : 0.03, 0.024 - k.distance); if (d > 0) { mv.x -= k.normal1.x * d; mv.y -= k.normal1.y * d; mv.z -= k.normal1.z * d; } }
+    const thin = new RAPIER.Capsule(HALF - 0.04, RADIUS - 0.035), from = { x: o.x + mv.x, y: 0, z: o.z + mv.z };
+    for (const [x, z, up] of [[delta.x, delta.z, 0.04], [delta.x, 0, 0.04], [0, delta.z, 0.04], [delta.x, delta.z, 0.26]]) {      // straight on, else slide along one axis, else up a step
+      from.y = o.y + mv.y + up;
+      if (Math.abs(x) + Math.abs(z) < 1e-3 || W.castShape(from, r0, { x, y: 0, z }, thin, 0, 1, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, C, undefined, solid)) continue;
+      mv.x += x; mv.z += z; if (up > 0.1) mv.y += 0.06; return;
+    }
+  }
+  // the player pushes on but is held by two or more pieces of furniture (not just walking into one desk): slip through after a moment
+  wedged(moving, dt) {
+    const q = this.pos, W = this.wedge ||= { at: q, t: 0, by: new Set() };
+    if (!moving || q.distanceTo(W.at) > 0.12) { W.at = q; W.t = 0; W.by.clear(); return; }
+    W.t += dt; for (let i = 0; i < this.cc.numComputedCollisions(); i++) { const b = this.cc.computedCollision(i)?.collider?.parent(), pr = b && this.game.phys.props.get(b.handle); if (pr?.furn) W.by.add(pr); }
+    if (W.t > 0.6) { if (W.by.size > 1) this.through = 0.8; W.t = 0; W.by.clear(); }
+  }
+  // keep other people at arm's length: no walking into them, and a gentle nudge apart when already too close
+  yieldTo(delta, dt) {
+    const me = this.body.translation(); let pressed = false;
+    for (const c of this.game.chars) {
+      if (c === this || c.state === 'down' || c.state === 'ride' || this.state === 'down') continue;
+      const o = c.body.translation(); let dx = o.x - me.x, dz = o.z - me.z; if (Math.abs(o.y - me.y) > 1.4) continue;
+      const d = Math.hypot(dx, dz), still = (x) => Math.hypot(x.vel.x, x.vel.z) < 0.4, passing = !this.isPlayer && !c.isPlayer && c.state === 'free' && this.state === 'free' && still(this) !== still(c) && this.calm() && c.calm(), soft = passing || this.isPlayer && c.calm(), R = c.state === 'sit' || soft ? 0.38 : BODY; if (d > (c.isPlayer || passing ? 0.8 : R + 0.06)) continue;
+      if (d < 1e-3) { dx = Math.sin(this.facing + 1); dz = Math.cos(this.facing + 1); } else { dx /= d; dz /= d; }
+      // somebody in the player's way steps aside (classroom aisles are narrow) and goes back once they have passed
+      if ((c.isPlayer || passing && still(this)) && this.state === 'free' && !c.match && this.calm()) {
+        const v = c.vel, sp = Math.hypot(v.x, v.z); if (sp > 0.5 && -(v.x * dx + v.z * dz) / sp > 0.1) { const sg = v.x * dz - v.z * dx > 0 ? -1 : 1, k = 1.5 * dt / sp; this.back ||= { x: me.x, z: me.z, t: 0 }; delta.x += (v.z * -sg) * -k; delta.z += (v.x * sg) * -k; pressed = true; }
+        if (d > R) continue;
+      }
+      const into = delta.x * dx + delta.z * dz;
+      if (into > 0) { delta.x -= dx * into; delta.z -= dz * into; if (!this.isPlayer && into > 0.4 * dt) { delta.x -= dz * into * 0.8; delta.z += dx * into * 0.8; } }      // NPCs step round
+      const push = Math.min(0.8, (R - d) * 4) * dt; if (push > 0) { delta.x -= dx * push; delta.z -= dz * push; }
+    }
+    const B = this.back; if (B && !pressed) {
+      const p = this.game.player.body.translation(); B.t += dt; if (Math.hypot(this.vel.x, this.vel.z) > 0.3 || B.t > 6) this.back = null;
+      else if (Math.hypot(p.x - B.x, p.z - B.z) > 0.95) { const x = B.x - me.x, z = B.z - me.z, L = Math.hypot(x, z); if (L < 0.04) this.back = null; else { const k = Math.min(L, 0.9 * dt) / L; delta.x += x * k; delta.z += z * k; } }
+    }
+    return Math.hypot(delta.x, delta.z);
+  }
+  // clip -> relaxed arms / fingers -> pose on top. People far from the camera are not animated.
+  animate(dt) {
+    const c = this.game.camera.position, p = this.body.translation(), far = !this.isPlayer && Math.hypot(p.x - c.x, p.z - c.z) > 70;
+    this.model.visible = !far; this.vis.multiplyScalar(Math.pow(0.002, dt)); this.sync(); if (far) { this.poser.show(null); return; }
+    this.poser.restore(); this.mixer.update(dt); this.poser.save(); this.relaxArms(); this.relaxLegs(dt); this.poseHands(dt); this.poser.apply(dt);
   }
 
   updateCombat(dt) {
@@ -358,8 +460,12 @@ export class Character {
 
   sync() {
     const t = this.body.translation();
-    this.root.position.set(t.x, t.y - HALF - RADIUS, t.z);
+    this.root.position.set(t.x, t.y - HALF - RADIUS, t.z).add(this.vis);
+    // seated: slide the model so that the pelvis (not the model origin) is over the middle of the seat
+    if (this.state === 'sit' && this.seat) { const o = this.sitOff, f = 0.02 - o.f; this.root.position.x += Math.sin(this.facing) * f; this.root.position.z += Math.cos(this.facing) * f; this.root.position.y += SEAT_TOP + 0.095 - o.y; }
   }
+  // move the body at once but let the model glide there
+  glide(x, y, z) { const a = this.root.position.clone(); this.body.setTranslation({ x, y, z }, true); this.body.setNextKinematicTranslation({ x, y, z }); this.sync(); this.vis.add(a).sub(this.root.position); this.sync(); }
 
   // ---- riding a bike / scooter -------------------------------------------------
   mount(prop) {
@@ -470,7 +576,7 @@ export class Character {
     this.updateCombat(dt);
     if (this.curName !== 'Drive' && this.curName !== 'Sit') this.play(this.acts.Drive ? 'Drive' : 'Sit', 0.2);
     this.root.rotation.set(0, this.facing, 0);
-    this.mixer.update(dt); this.relaxArms(); this.poseHands(dt);
+    this.poser.restore(); this.mixer.update(dt); this.poser.save(); this.model.position.y = 0; this.relaxArms(); this.poseHands(dt);
     this.sync();
     // sit on the saddle: lift the model and lean it with the vehicle
     const seat = scooter ? 0.36 : 0.42;
@@ -494,19 +600,24 @@ export class Character {
     const q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
     const front = new THREE.Vector3(0, 0, -1).applyQuaternion(q); front.y = 0; front.normalize();
     this.facing = Math.atan2(front.x, front.z);
-    this.body.setTranslation({ x: t.x - front.x * 0.06, y: t.y + HALF + RADIUS + 0.02, z: t.z - front.z * 0.06 }, true);
-    this.vel.set(0, 0, 0);
-    this.setState('sit'); this.play('SitDown', 0.25, 1.2);
-    this.sync();
+    prop.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);              // nobody shoves an occupied chair away
+    this.vel.set(0, 0, 0); this.setState('sit');
+    this.glide(t.x, t.y + HALF + RADIUS, t.z); this.play('SitDown', 0.25, 1.2);
     return true;
   }
   standUp(fast = false) {
     if (this.state !== 'sit') return;
-    if (this.seat) this.seat.sitter = null;
-    this.seat = null;
-    this.collider.setCollisionGroups(G_CHAR);
-    if (fast) { this.setState('free'); return; }
-    this.setState('standup'); this.play('StandUp', 0.2, 1.3);
+    const s = this.seat, a = this.root.position.clone(); this.poser.set(null);
+    if (s) { s.sitter = null; if (!s.broken && !s.held && this.game.phys.props.has(s.body.handle)) s.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); }
+    this.seat = null; this.setState(fast ? 'free' : 'standup'); if (!fast) this.play('StandUp', 0.2, 1.3);
+    // step out beside the chair (it is between desks): first free spot of left, right, behind
+    const t = this.body.translation(), f = this.forward, L = new THREE.Vector3(f.z, 0, -f.x), sg = Math.random() < .5 ? 1 : -1; let to = t;
+    for (const [l, b] of [[0.58 * sg, 0], [-0.58 * sg, 0], [0.55 * sg, 0.3], [-0.55 * sg, 0.3], [0, 0.6]]) {
+      const q = { x: t.x + L.x * l - f.x * b, y: t.y + 0.04, z: t.z + L.z * l - f.z * b }; let hit = false;
+      this.game.phys.world.intersectionsWithShape({ x: q.x, y: q.y + 0.03, z: q.z }, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Capsule(HALF - 0.06, RADIUS - 0.05), (c) => { if (c.userData?.char || c === this.collider) return true; hit = true; return false; });
+      if (!hit) { to = q; break; }
+    }
+    this.group = 0; this.collider.setCollisionGroups(G_STROLL); this.vis.set(0, 0, 0); this.root.position.copy(a); this.glide(to.x, to.y, to.z);
   }
 
 }

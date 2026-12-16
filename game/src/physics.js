@@ -5,6 +5,9 @@ import RAPIER from '../vendor/rapier/dist/rapier.mjs';
 
 export { RAPIER };
 // collision groups: membership << 16 | filter
+// furniture (desks, chairs) has its own bit: somebody strolling past (G_STROLL) must not shove it
+export const G_FURN = (64 << 16) | 0xffff, G_STROLL = (4 << 16) | (0xffff & ~64);
+export const groupOf = (prop) => (prop.furn ? G_FURN : G_PROP);
 export const G_PROP = (2 << 16) | 0xffff, G_CHAR = (4 << 16) | 0xffff, G_GHOST = (8 << 16) | 1, G_DEBRIS = (16 << 16) | 1, G_HELD = (32 << 16) | 0, G_THROWN = (2 << 16) | (0xffff & ~4);
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _m = new THREE.Matrix4();
@@ -67,7 +70,7 @@ export class Physics {
         .setTranslation(p.x, p.y, p.z).setRotation(q).setDensity(density)
         .setFriction(0.7).setRestitution(0.15)
         .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-        .setContactForceEventThreshold(opts.breakable ? opts.breakable * 0.5 : 1e9).setCollisionGroups(G_PROP);
+        .setContactForceEventThreshold(opts.breakable ? opts.breakable * 0.5 : 1e9).setCollisionGroups(groupOf({ furn: /desk|chair/.test(opts.kind) }));
       const col = this.world.createCollider(cd, body);
       parts.push({ mesh: o, half: h.clone().multiply(s), p, q, col });
       o.castShadow = true; o.receiveShadow = true;
@@ -75,7 +78,7 @@ export class Physics {
     if (opts.merge !== false) this.mergeVisual(group);
     const prop = { group, body, parts, kind: opts.kind || 'prop', name: opts.name || '東西', breakable: opts.breakable || 0,
       pickable: opts.pickable ?? false, damage: opts.damage ?? 10, hp: opts.hp ?? 1, held: false, thrown: 0, thrower: null, broken: false };
-    this.props.set(body.handle, prop);
+    prop.furn = /desk|chair/.test(prop.kind); this.props.set(body.handle, prop);
     for (const pt of parts) pt.col.userData = { prop };
     group.userData.prop = prop;
     return prop;
@@ -257,7 +260,7 @@ export class Physics {
         if (overlap) break;
       }
       prop.ghostT = (prop.ghostT || 0) + dt;
-      if (!overlap || prop.ghostT > 4) { prop.ghost = false; prop.ghostT = 0; for (const pt of prop.parts) pt.col.setCollisionGroups(G_PROP); }
+      if (!overlap || prop.ghostT > 4) { prop.ghost = false; prop.ghostT = 0; for (const pt of prop.parts) pt.col.setCollisionGroups(groupOf(prop)); }
     }
     // sync meshes
     for (const prop of this.props.values()) {
@@ -267,7 +270,7 @@ export class Physics {
       if (!prop.held && !prop.riding) {
         const v = prop.body.linvel(), sp = Math.hypot(v.x, v.y, v.z);
         if (prop.thrown && sp < 1.5) prop.thrown = 0;
-        if (!prop.thrown && prop.flying) { prop.flying = false; for (const pt of prop.parts) pt.col.setCollisionGroups(G_PROP); }
+        if (!prop.thrown && prop.flying) { prop.flying = false; for (const pt of prop.parts) pt.col.setCollisionGroups(groupOf(prop)); }
         if (sp > 8 && !prop.thrown && this.dbg && !prop._dbgT) { prop._dbgT = 1; this.dbg(`FAST ${prop.name} sp=${sp.toFixed(1)} ghost=${prop.ghost} kicked=${prop.kicked > this.time} y=${t.y.toFixed(2)} lastDrop=${prop.lastDrop}`); }
         // depenetration (after a drop, or squeezed between bodies) must not launch furniture
         const cap = prop.thrown ? 16 : prop.kicked > this.time ? 9 : 5;

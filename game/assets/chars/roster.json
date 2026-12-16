@@ -1,39 +1,77 @@
 [
  {
-  "id": "player",
-  "name": "主角",
-  "role": "player"
+  "id": "hero",
+  "name": "林子霧",
+  "role": "player",
+  "no": "817040"
+ },
+ {
+  "id": "tengfeng",
+  "name": "游騰楓",
+  "role": "classmate",
+  "no": "817025"
  },
  {
   "id": "kaiyuan",
   "name": "葉凱源",
-  "role": "classmate"
- },
- {
-  "id": "azhe",
-  "name": "阿哲",
-  "role": "classmate"
- },
- {
-  "id": "boyu",
-  "name": "柏宇",
-  "role": "classmate"
- },
- {
-  "id": "xiaoguan",
-  "name": "小冠",
   "role": "classmate",
-  "suit_from": "azhe"
+  "no": "817027"
  },
  {
-  "id": "chengen",
-  "name": "承恩",
-  "role": "classmate"
+  "id": "pinheng",
+  "name": "賴品橫",
+  "role": "classmate",
+  "no": "817032"
  },
  {
-  "id": "youting",
-  "name": "宥廷",
-  "role": "classmate"
+  "id": "yuan",
+  "name": "陳昱安",
+  "role": "classmate",
+  "no": "817023",
+  "wear": "jacket"
+ },
+ {
+  "id": "yingjie",
+  "name": "廖英傑",
+  "role": "classmate",
+  "no": "817028"
+ },
+ {
+  "id": "ziqi",
+  "name": "劉子綦",
+  "role": "classmate",
+  "no": "817030"
+ },
+ {
+  "id": "weihong",
+  "name": "陳威宏",
+  "role": "classmate",
+  "no": "817021",
+  "wear": "jacket"
+ },
+ {
+  "id": "meixin",
+  "name": "林美心",
+  "role": "classmate",
+  "no": "817006"
+ },
+ {
+  "id": "wang",
+  "name": "王學長",
+  "role": "classmate",
+  "no": "817035",
+  "wear": "jacket"
+ },
+ {
+  "id": "weiying",
+  "name": "黃微影",
+  "role": "homeroom"
+ },
+ {
+  "id": "wuxiong",
+  "name": "徐武熊",
+  "role": "math",
+  "wear": "coach"
  },
  {
   "id": "jiaoguan",
@@ -42,37 +80,49 @@
  },
  {
   "id": "teacher",
-  "name": "陳老師",
-  "role": "homeroom"
+  "name": "合作社阿姨",
+  "role": "shop"
  },
  {
   "id": "o_kai",
   "name": "阿凱",
-  "role": "other"
+  "role": "other",
+  "no": "816001",
+  "wear": "polo"
  },
  {
   "id": "o_pang",
   "name": "小胖",
-  "role": "other"
+  "role": "other",
+  "no": "816005",
+  "wear": "jacket"
  },
  {
   "id": "o_ming",
   "name": "志明",
-  "role": "other"
+  "role": "other",
+  "no": "816009",
+  "wear": "polo"
  },
  {
   "id": "o_hong",
   "name": "建宏",
-  "role": "other"
+  "role": "other",
+  "no": "816013",
+  "wear": "polo"
  },
  {
   "id": "o_jun",
   "name": "怡君",
-  "role": "other"
+  "role": "other",
+  "no": "816017",
+  "wear": "jacket"
  },
  {
   "id": "o_ying",
   "name": "佳穎",
-  "role": "other"
+  "role": "other",
+  "no": "816021",
+  "wear": "polo"
  }
 ]

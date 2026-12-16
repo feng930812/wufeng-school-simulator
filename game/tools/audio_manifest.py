@@ -56,6 +56,20 @@ def lines():
         for ln in open(os.path.join(ROOT, "src", name + ".js"), encoding="utf-8"):
             for c in re.findall(r"speech\((.*)", ln):
                 out += [(name, t) for t in re.findall(r"'([^']*[一-鿿][^']*)'", c.split("g.feed")[0].split("; feed")[0])]
+    quoted = lambda t: re.findall(r"'([^']*[一-鿿][^']*)'", t)
+    read = lambda n: open(os.path.join(ROOT, "src", n + ".js"), encoding="utf-8").read()
+    for who, body in re.findall(r"say\('(\w+)', (.*?)\); ", read("chapters") + " "):                  # the story
+        if who != "me":
+            out += [(who, t.replace("{me}", "")) for t in quoted(body)]
+    for k, body in re.findall(r"(\w+): \[([^\]]*)\]", read("trouble").split("const LINES")[1].split("};")[0]):      # o_kai / o_pang and wang
+        out += [("wang" if k == "stop" else "o_kai, o_pang", t) for t in quoted(body)]
+    for src2 in ("chats", "cast"):                                                                    # small talk, personal lines
+        who = ""
+        for ln in read(src2).splitlines():
+            m = re.match(r"  (\w+): [\[{]", ln)
+            who = m.group(1) if m else who
+            body = re.sub(r"\['me', '[^']*'\]|\['[^']*', \[(?='[^']*', '[^']*'\], \[)[^\]]*\]", "", ln)
+            out += [(who, t) for t in quoted(body.split("//")[0])]
     return list(dict.fromkeys(out))
 
 

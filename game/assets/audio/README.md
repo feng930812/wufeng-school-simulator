@@ -34,6 +34,7 @@
 | `bell` | 上下課鐘 | `step` | 腳步聲 |
 | `shuttle` | 打到羽球 | `horn` | 喇叭 |
 | `skid` | 急煞 | `uiMove` / `uiOk` / `uiBack` | 選單 |
+| `gather` | 降龍十八掌運氣 | `roar` / `boom` | 龍吼 / 掌擊中 |
 
 ## 配音 `voice/<角色>/`
 
@@ -41,11 +42,13 @@
 
 | 代號 | 名字 | 代號 | 名字 | 代號 | 名字 |
 |---|---|---|---|---|---|
-| `player` | 主角 | `chengen` | 承恩 | `o_pang` | 小胖 |
-| `kaiyuan` | 葉凱源 | `youting` | 宥廷 | `o_ming` | 志明 |
-| `azhe` | 阿哲 | `jiaoguan` | 王教官 | `o_hong` | 建宏 |
-| `boyu` | 柏宇 | `teacher` | 陳老師 | `o_jun` | 怡君 |
-| `xiaoguan` | 小冠 | `o_kai` | 阿凱 | `o_ying` | 佳穎 |
+| `hero` | 主角 | `ziqi` | 劉子綦 | `teacher` | 合作社阿姨 |
+| `tengfeng` | 游騰楓 | `weihong` | 陳威宏 | `o_kai` | 阿凱 |
+| `kaiyuan` | 葉凱源 | `meixin` | 林美心 | `o_pang` | 小胖 |
+| `pinheng` | 賴品橫 | `wang` | 王學長 | `o_ming` | 志明 |
+| `yuan` | 陳昱安 | `weiying` | 黃微影 | `o_hong` | 建宏 |
+| `yingjie` | 廖英傑 | `wuxiong` | 徐武熊 | `o_jun` | 怡君 |
+| `jiaoguan` | 王教官 | | | `o_ying` | 佳穎 |
 
 **方法一：替現有台詞配音。** 檔名就是那句台詞，標點可以省略：
 
@@ -54,15 +57,16 @@ voice/jiaoguan/那邊那個給我站住.mp3
 voice/all/真的假的啦.mp3
 ```
 
-列出還沒配音的台詞：`python tools/audio_manifest.py --lines`
+列出還沒配音的台詞（前面是代號，劇情也包含在內）：`python tools/audio_manifest.py --lines`
+台詞裡的主角名字會自動略過，錄音時跳過就好。
 
 **方法二：加新台詞。** 檔名是「情況_台詞」，字幕會自動出現：
 
 ```
-voice/azhe/hurt_好痛喔你幹嘛.mp3
+voice/kaiyuan/hurt_好痛喔你幹嘛.mp3
 ```
 
 情況有：`idle` 閒聊自言自語、`talk` 聊天、`angry` 生氣、`hurt` 被打、`down` 被打趴、`win` 打贏。
-主角自己目前只有 `hurt` 會出聲，例如 `voice/player/hurt_啊.mp3`。
+主角自己目前只有 `hurt` 會出聲，例如 `voice/hero/hurt_啊.mp3`。
 
 錄完建議把前後空白剪掉，每句 1 到 3 秒。

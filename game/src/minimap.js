@@ -1,9 +1,10 @@
 // GTA-style round minimap (player-centred, rotates with the camera) and the full-screen campus map (M).
 // Both draw the same pre-rendered picture of the campus from map.js.
 import { keyName } from './settings.js';
+import { floorName } from './qingfeng.js';
 import { mapCanvas, MAP_AREA, LABELS } from './map.js';
 
-const colour = (game, c) => (c === game.teacher ? '#ff3b30' : !c.alive ? '#777' : c.other ? '#6ec6ff' : c === game.homeroom ? '#c78bff' : '#ff9a3d');
+const colour = (game, c) => (c === game.teacher ? '#ff3b30' : !c.alive ? '#777' : c.other ? '#6ec6ff' : c.staff ? '#c78bff' : '#ff9a3d');
 
 export class Minimap {
   constructor(game, { size = 180, range = 30 } = {}) {
@@ -42,7 +43,9 @@ export class Minimap {
       g.beginPath(); g.arc(q.x, q.z, (c === game.teacher ? 1.2 : 0.95) * this.zoom, 0, 7); g.fill();
       g.strokeStyle = '#222'; g.lineWidth = 0.25; g.stroke();
     }
+    { const t = game.story?.target(); if (t) { let x = t.x - p.x, z = t.z - p.z; const m = Math.hypot(x, z), R = this.range * this.zoom * 0.62; if (m > R) { x *= R / m; z *= R / m; } g.fillStyle = '#ffd33d'; g.strokeStyle = '#3a2800'; g.lineWidth = 0.5; g.save(); g.translate(p.x + x, p.z + z); g.rotate(Math.PI / 4); g.beginPath(); g.rect(-1.2, -1.2, 2.4, 2.4); g.fill(); g.stroke(); g.restore(); } }
     g.restore();
+    { const f = floorName(p); if (f) { g.font = 'bold 34px sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top'; g.lineWidth = 7; g.strokeStyle = '#000'; g.fillStyle = '#ffd33d'; g.strokeText(f, S - 14, 12); g.fillText(f, S - 14, 12); } }
     // player arrow in the centre (the character's facing relative to the camera)
     g.save(); g.translate(S / 2, V / 2); g.rotate(yaw - game.player.facing + Math.PI); this.arrow(g, 16); g.restore();
     const a = yaw - Math.PI / 2, dx = Math.cos(a), dy = Math.sin(a), q = Math.min((S / 2 - 20) / Math.max(1e-3, Math.abs(dx)), (V / 2 - 20) / Math.max(1e-3, Math.abs(dy)));
@@ -59,6 +62,7 @@ export class Minimap {
     const f = Math.max(10, 12.5 * s / 3.2) * dpr; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `bold ${f}px "Microsoft JhengHei"`;
     for (const l of LABELS) { const [x, y] = at(l.x, l.z), t = l.no ? `${l.no} ${l.t}` : l.t; g.lineWidth = f * 0.28; g.strokeStyle = l.no ? '#1d2c63' : 'rgba(255,255,255,.9)'; g.strokeText(t, x, y); g.fillStyle = l.no ? '#fff' : '#222'; g.fillText(t, x, y); }
     for (const c of game.chars) { if (c === game.player) continue; const [x, y] = at(c.pos.x, c.pos.z); g.fillStyle = colour(game, c); g.strokeStyle = '#222'; g.lineWidth = dpr; g.beginPath(); g.arc(x, y, 4.5 * dpr, 0, 7); g.fill(); g.stroke(); }
+    { const t = game.story?.target(); if (t) { const [x, y] = at(t.x, t.z); g.fillStyle = '#ffd33d'; g.strokeStyle = '#3a2800'; g.lineWidth = 2 * dpr; g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.beginPath(); g.rect(-7 * dpr, -7 * dpr, 14 * dpr, 14 * dpr); g.fill(); g.stroke(); g.restore(); } }
     const [x, y] = at(game.player.pos.x, game.player.pos.z); g.save(); g.translate(x, y); g.rotate(Math.PI - game.player.facing);
     g.fillStyle = 'rgba(255,70,50,.3)'; g.beginPath(); g.arc(0, 0, 20 * dpr, 0, 7); g.fill(); this.arrow(g, 13 * dpr); g.restore();
     const d = at(A.x0 + 5, A.z1 - 8); g.textAlign = 'left'; g.font = `bold ${f}px "Microsoft JhengHei"`; g.fillStyle = '#fff'; g.fillText('霧農校園導覽圖' + hint, ...d);

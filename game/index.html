@@ -49,9 +49,6 @@
   #feed { position: absolute; left: 22px; bottom: 218px; max-width: 340px; display: flex; flex-direction: column-reverse; gap: 4px; align-items: flex-start; font-size: 15px; }
   #feed div { background: rgba(0,0,0,.68); padding: 6px 12px; animation: fade 3.2s forwards; }
   @keyframes fade { 0%, 75% { opacity: 1 } 100% { opacity: 0 } }
-  #who { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0 4px; }
-  #menu #who button { font: inherit; font-size: 14px; padding: 4px 12px; margin: 0; box-shadow: none; min-width: 0; border-radius: 16px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; cursor: pointer; }
-  #menu #who button.on { background: #ff9a3d; border-color: #ff9a3d; color: #222; font-weight: 700; }
   #big { position: absolute; inset: 0; display: none; place-items: center; font-size: 54px; font-weight: 900; color: #ff5b5b; text-shadow: 0 4px 20px #000; background: radial-gradient(transparent 40%, rgba(120,0,0,.45)); }
   #cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.7); display: none; }
   .tag { font-size: 12px; text-align: center; text-shadow: 0 1px 3px #000; white-space: nowrap; }
@@ -63,10 +60,10 @@
   #menu h1 { font-size: 46px; margin: 0 0 6px; letter-spacing: 4px; }
   #menu h1 span { color: #ff9a4d; }
   #menu p { opacity: .8; line-height: 1.7; }
+  #name { font: inherit; font-size: 18px; width: 120px; text-align: center; color: #fff; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 5px; user-select: text; }
   #menu button { font: inherit; font-size: 20px; padding: 12px 38px; border-radius: 30px; border: 0; background: #ff8a3d; color: #fff; cursor: pointer; margin-top: 14px; }
   #menu button:disabled { background: #555; cursor: wait; }
   #load { font-size: 13px; opacity: .7; margin-top: 10px; min-height: 18px; }
-  #pause { position: fixed; inset: 0; display: none; place-items: center; background: rgba(0,0,0,.55); z-index: 4; font-size: 22px; }
 </style>
 <script>
   window.__errs = [];
@@ -96,15 +93,13 @@
 </div>
 <div id="menu"><div class="box">
   <h1>霧峰農工<span>模擬器</span></h1>
-  <p>高三某班的一天。上課鐘響要坐好，下課就是你的天下。<br>教室裡的桌椅、講桌、電視、窗戶都能砸；按 F 騎腳踏車、機車逛整個校園，到活動中心打羽球。<br>打贏同學、惹毛教官、翹出校門，或乖乖當個好學生。按 <b>Esc</b> 可以看地圖、任務，調整按鍵和音量。</p>
-  <div style="font-size:13px;opacity:.75;margin-top:6px">選擇你要玩的人</div>
-  <div id="who"></div>
+  <p>你是剛轉來霧峰農工的高三生，開學第一天就遲到了。<br>跟著劇情認識班上的人，或是自己到處晃：打羽球、拚音樂遊戲、去合作社、騎車逛校園。<br>想惹事也行，但有些同學不是你惹得起的。按 <b>Esc</b> 看地圖、劇情和任務，也能改按鍵和音量。</p>
+  <div style="margin:10px 0 2px"><label style="font-size:14px;opacity:.85">你的名字（會繡在制服上）　<input id="name" maxlength="5" autocomplete="off" spellcheck="false"></label></div>
   <button id="start" disabled>載入中…</button>
   <div id="load"></div>
   <a id="reset" href="#" style="display:none;font-size:13px;color:#9ab;margin-top:8px">重設進度</a>
 </div></div>
 <pre id="errlog" style="position:fixed;left:8px;top:60px;color:#f66;font-size:12px;z-index:9;pointer-events:none;white-space:pre-wrap;max-width:60vw"></pre>
-<div id="pause">暫停中 — 點一下畫面繼續</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

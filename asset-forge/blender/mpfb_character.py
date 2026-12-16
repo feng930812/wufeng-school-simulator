@@ -870,19 +870,30 @@ def make_glasses(P, head_bone, rig, face_pts):
     thick = g.get("wire", 0.0009)
     fwd = g.get("forward", 0.016)
     objs = []
+    sqx, sqz = g.get("squash", [1, 1])                     # oval / rectangular-ish rims
     for c in (el, er):
         bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=thick, major_segments=32, minor_segments=6,
                                          location=(c.x, c.y - fwd, c.z), rotation=(math.pi / 2, 0, 0))
-        objs.append(bpy.context.active_object)
+        o = bpy.context.active_object
+        o.scale = (sqx, sqz, 1)                             # local y is world z after the rotation
+        objs.append(o)
+        if g.get("brow"):                                  # browline frame: a thick bar along the upper rim
+            for k in range(7):
+                a = math.radians(25 + k * 130 / 6)
+                bpy.ops.mesh.primitive_cube_add(size=1, location=(c.x + math.cos(a) * r * sqx, c.y - fwd, c.z + math.sin(a) * r * sqz),
+                                                rotation=(0, -a + math.pi / 2, 0))
+                o = bpy.context.active_object
+                o.scale = (r * 0.5, 0.003, 0.0038)
+                objs.append(o)
     # bridge
     mid = (el + er) / 2
-    bpy.ops.mesh.primitive_cylinder_add(radius=thick, depth=max(0.001, (el - er).length - 2 * r),
+    bpy.ops.mesh.primitive_cylinder_add(radius=thick, depth=max(0.001, (el - er).length - 2 * r * sqx),
                                         location=(mid.x, mid.y - fwd, mid.z + r * 0.35), rotation=(0, math.pi / 2, 0))
     objs.append(bpy.context.active_object)
     # temples back to the ears
     for c, sgn in ((el, 1), (er, -1)):
-        start = Vector((c.x + sgn * r, c.y - fwd, c.z))
-        end = Vector((c.x + sgn * (r + 0.012), c.y + 0.095, c.z + 0.004))
+        start = Vector((c.x + sgn * r * sqx, c.y - fwd, c.z))
+        end = Vector((c.x + sgn * (r * sqx + 0.012), c.y + 0.095, c.z + 0.004))
         d = end - start
         bpy.ops.mesh.primitive_cylinder_add(radius=thick, depth=d.length, location=(start + end) / 2)
         o = bpy.context.active_object
@@ -910,6 +921,65 @@ def make_glasses(P, head_bone, rig, face_pts):
     mod = gl.modifiers.new("Armature", "ARMATURE")
     mod.object = rig
     return gl
+
+
+def make_mask(P, basemesh, rig, face_pts):
+    """Cloth face mask: a grid shrink-wrapped from the front onto the lower face, rigid with the head bone."""
+    from mathutils.bvhtree import BVHTree
+    g = P.get("mask")
+    if not g:
+        return None
+    mw, me = basemesh.matrix_world, basemesh.data
+    gi = basemesh.vertex_groups["body"].index
+    ok = [any(q.group == gi and q.weight > 0.5 for q in v.groups) for v in me.vertices]
+    vs = [mw @ v.co for v in me.vertices]
+    bvh = BVHTree.FromPolygons(vs, [tuple(p.vertices) for p in me.polygons if all(ok[i] for i in p.vertices)])
+    eye = (face_pts["eye_l"] + face_pts["eye_r"]) / 2
+    top, bot, nu, nv = eye.z - 0.018, eye.z - 0.118, 25, 15
+    cy = eye.y + 0.075
+    R = [[0.0] * nu for _ in range(nv)]
+    for j in range(nv):
+        z = top + (bot - top) * j / (nv - 1)
+        for i in range(nu):
+            a = math.radians(-76 + 152 * i / (nu - 1))
+            d = Vector((math.sin(a), -math.cos(a), 0))
+            hit = bvh.ray_cast(Vector((0, cy, z)) + d * 0.3, -d, 0.3)
+            R[j][i] = 0.3 - hit[3] if hit[0] else 0.075
+    for _ in range(3):                                     # cloth spans the hollows beside the nose and under the lip
+        R = [[max(R[j][i], (R[j][max(0, i - 1)] + R[j][min(nu - 1, i + 1)] + R[max(0, j - 1)][i] + R[min(nv - 1, j + 1)][i]) / 4)
+              for i in range(nu)] for j in range(nv)]
+    verts, faces = [], []
+    for j in range(nv):
+        for i in range(nu):
+            u = abs(i / (nu - 1) * 2 - 1)
+            z0 = top - 0.012 * u ** 2 + 0.006 * (1 - u) ** 2
+            z1 = bot + 0.026 * u ** 2
+            t = j / (nv - 1)
+            z = z0 + (z1 - z0) * t
+            a = math.radians(-76 + 152 * i / (nu - 1))
+            r = R[j][i] + 0.004
+            verts.append((math.sin(a) * r, cy - math.cos(a) * r, z))
+    for j in range(nv - 1):
+        for i in range(nu - 1):
+            k = j * nu + i
+            faces.append((k, k + nu, k + nu + 1, k + 1))
+    m = bpy.data.meshes.new(P["name"] + "_mask")
+    m.from_pydata(verts, [], faces)
+    for p in m.polygons:
+        p.use_smooth = True
+    o = bpy.data.objects.new(P["name"] + "_mask", m)
+    bpy.context.scene.collection.objects.link(o)
+    mat = bpy.data.materials.new("face_mask")
+    mat.use_nodes = True
+    b = mat.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*g.get("color", [0.02, 0.02, 0.02]), 1)
+    b.inputs["Roughness"].default_value = 0.9
+    m.materials.append(mat)
+    vg = o.vertex_groups.new(name="head")
+    vg.add(list(range(len(verts))), 1.0, "REPLACE")
+    o.parent = rig
+    o.modifiers.new("Armature", "ARMATURE").object = rig
+    return o
 
 
 def eye_centres(meshes):
@@ -1062,7 +1132,8 @@ def main():
             skin_sample_px=face.get("skin_boxes"), tint_strength=face.get("tint_strength", 1.0),
             gain=face.get("gain", 1.0), ellipse=face.get("ellipse"), top_cut=face.get("top_cut"),
             fit_points=face.get("fit_points", ["eye_l", "eye_r", "mouth"]), delight=face.get("delight", 0.0),
-            tone_match=face.get("tone_match", 0.9))
+            tone_match=face.get("tone_match", 0.9), feather=face.get("feather", 0.45), strength=face.get("strength", 1.0),
+            bottom_cut=face.get("bottom_cut"))
     log("retexture", **{k: (v if isinstance(v, str) else {kk: vv for kk, vv in v.items() if kk != "landmarks_3d"})
                         for k, v in tex_info.items()})
 
@@ -1093,7 +1164,9 @@ def main():
     bpy.context.view_layer.update()
     face_pts = eye_centres([o for o in bpy.data.objects if o.type == "MESH"])  # after any rest change
     log("eyes", **{k: [round(x, 4) for x in v] for k, v in (face_pts or {}).items()})
-    glasses = make_glasses(P, "head", rig, face_pts) if face_pts else None
+    if face_pts:
+        make_glasses(P, "head", rig, face_pts)
+        make_mask(P, basemesh, rig, face_pts)
     rig.data.pose_position = "POSE"
 
     for path, img in P.get("texture_overrides", {}).items():

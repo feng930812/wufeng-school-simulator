@@ -7,7 +7,7 @@ import { TRACKS, Sequencer } from './music.js';
 const DIR = 'assets/audio/';
 // recordings are matched to subtitles by text; punctuation is ignored because Windows forbids ? in file names
 export const plain = (t) => t.replace(/[\s\p{P}\p{S}]/gu, '');
-const SFX = ['punch', 'heavy', 'block', 'whoosh', 'thud', 'crack', 'glass', 'whistle', 'bell', 'shuttle', 'swap', 'horn', 'step', 'can', 'shutter', 'done', 'ko', 'cash', 'pay', 'deny', 'jump', 'land', 'eat', 'skid', 'uiMove', 'uiOk', 'uiBack'];
+const SFX = ['punch', 'heavy', 'block', 'whoosh', 'thud', 'crack', 'glass', 'whistle', 'bell', 'shuttle', 'swap', 'horn', 'step', 'can', 'shutter', 'done', 'ko', 'cash', 'pay', 'deny', 'jump', 'land', 'eat', 'skid', 'uiMove', 'uiOk', 'uiBack', 'gather', 'roar', 'boom'];
 
 export class Sfx {
   constructor() {
@@ -61,7 +61,7 @@ export class Sfx {
 
   // ---- music: 'menu' | 'campus' | 'class' | 'chase' | 'match' | 'evening'
   bgm(name) {
-    if (!this.ctx || this.song === name) return; this.song = name;
+    if (!this.ctx || this.song === name) return; this.song = name; if (!name) { if (this.tape) { this.tape.el.pause(); this.tape = null; } return; }
     this.ready.then(() => {
       if (this.song !== name) return;
       const f = this.files.bgm[name] || (name === 'evening' ? this.files.bgm.campus : null), t = this.ctx.currentTime;
@@ -130,6 +130,10 @@ export class Sfx {
   shutter() { this.noise(0.04, { freq: 3000, type: 'bandpass', q: 2, gain: 0.4 }); this.noise(0.05, { freq: 2200, type: 'bandpass', q: 2, gain: 0.35, delay: 0.07 }); }
   done() { [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.18, { type: 'triangle', gain: 0.25, delay: i * 0.09 })); }
   ko() { this.tone(400, 90, 0.5, { type: 'sawtooth', gain: 0.25 }); }
+
+  gather() { this.tone(90, 420, 1.1, { type: 'triangle', gain: 0.25 }); this.noise(1.1, { freq: 500, type: 'bandpass', q: 1.5, gain: 0.25, decay: 1.1 }); }
+  roar() { this.tone(190, 70, 0.9, { type: 'sawtooth', gain: 0.3 }); this.tone(285, 95, 0.8, { type: 'sawtooth', gain: 0.18 }); this.noise(0.9, { freq: 900, type: 'bandpass', q: 0.8, gain: 0.6, decay: 0.8 }); }
+  boom() { this.noise(0.6, { freq: 300, gain: 1, decay: 0.55 }); this.tone(95, 28, 0.6, { gain: 0.9 }); }
 
   // scooter engine / bike freewheel: one looping voice, retuned every frame
   engine(kind, speed) {

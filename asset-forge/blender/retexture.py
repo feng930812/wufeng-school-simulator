@@ -467,7 +467,8 @@ def match_tone(arr, lm_px, ellipse, target_lin, strength):
 
 
 def project_face(basemesh, eyes_obj, photo_path, lm_px, out_dir, *, ellipse=None, skin_sample_px=None,
-                 tint_strength=1.0, gain=1.0, top_cut=None, fit_points=("eye_l", "eye_r", "mouth"), delight=0.0, tone_match=0.0):
+                 tint_strength=1.0, gain=1.0, top_cut=None, fit_points=("eye_l", "eye_r", "mouth"), delight=0.0, tone_match=0.0,
+                 feather=0.45, strength=1.0, bottom_cut=None):
     """lm_px: dict eye_l/eye_r/nose/mouth -> (x, y) pixel in the photo. eye_l = the
     character's left eye = right side of an un-mirrored frontal photo.
     ellipse: (cx, cy, rx, ry) in photo px for the blend mask (default from landmarks).
@@ -561,10 +562,13 @@ def project_face(basemesh, eyes_obj, photo_path, lm_px, out_dir, *, ellipse=None
         dx = n.math("DIVIDE", n.math("SUBTRACT", qx, float(cx)), float(rx))
         dy = n.math("DIVIDE", n.math("SUBTRACT", qy, float(cy)), float(ry))
         d = n.math("SQRT", n.math("ADD", n.math("MULTIPLY", dx, dx), n.math("MULTIPLY", dy, dy)))
-        mask = n.ramp(d, 1.0, 0.72)
+        mask = n.ramp(d, 1.0, feather)
         if top_cut:  # photo rows above this (hair fringe) never reach the skin
             mask = n.math("MULTIPLY", mask, n.ramp(qy, float(top_cut[0]), float(top_cut[0] + top_cut[1])))
-        mask = n.math("MULTIPLY", mask, n.ramp(ny, -0.15, -0.55))
+        if bottom_cut:  # rows below this keep the model's own skin (a photo with an open mouth)
+            mask = n.math("MULTIPLY", mask, n.ramp(qy, float(bottom_cut[0] + bottom_cut[1]), float(bottom_cut[0])))
+        mask = n.math("MULTIPLY", mask, n.ramp(ny, -0.3, -0.72))
+        mask = n.math("MULTIPLY", mask, float(strength))
         mask = n.math("MULTIPLY", mask, n.ramp(py, float(L3["nose"][1]) + 0.11, float(L3["nose"][1]) + 0.07))
         skin = n.image(base, n.uv())
         skin = n.mix(1.0, skin, tuple(float(r) for r in ratio) + (1.0,), "MULTIPLY")

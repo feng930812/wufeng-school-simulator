@@ -93,7 +93,8 @@ export class Match {
     }
     best ||= { x: this.land.x, z: this.land.z, y: 0.5, t: this.land.t };
     const speed = this.v.length(), out = !this.inCourt(this.land);
-    best.miss = Math.random() < (this.ambient ? 0.07 : 0.1) + Math.max(0, speed - 22) * 0.012 + this.rally * 0.006;
+    const sk = this.sides[i].brain.skill || 0;                         // 0 志明, 2 賴品橫, 3 徐武熊
+    best.miss = Math.random() < ((this.ambient ? 0.07 : 0.1) + Math.max(0, speed - 22) * 0.012 + this.rally * 0.006) * [1, 0.7, 0.42, 0.3][sk];
     best.leave = out && Math.random() < 0.75;      // good eye: lets it drop
     best.left = best.t; this.plan[i] = best;
   }
@@ -145,9 +146,9 @@ export class Match {
       g.feed(`${why}　${w === me ? '<b style="color:#7dff9a">你得分！</b>' : `<b>${this.sides[w].ch.name}</b> 得分`}`);
       if (w === me) g.audio.done?.();
       if (this.score[w] >= WIN) {
-        const win = w === me; g.score.badminton = (g.score.badminton || 0) + 1; if (win) g.score.badmintonWins = (g.score.badmintonWins || 0) + 1;
+        const win = w === me; g.score.badminton = (g.score.badminton || 0) + 1; if (win) { g.score.badmintonWins = (g.score.badmintonWins || 0) + 1; if (this.sides[1 - me].brain.skill) g.score.beatPro = 1; }
         g.speech(this.sides[1 - me].ch, win ? '可惡…再來一場！' : '回去多練練啦');
-        this.end(`🏸 比賽結束　<b>${this.score[me]} : ${this.score[1 - me]}</b>　${win ? '你贏了！' : '你輸了…'}`);
+        const foe = this.sides[1 - me].ch; g.story?.onMatch?.(foe, win); this.end(`🏸 比賽結束　<b>${this.score[me]} : ${this.score[1 - me]}</b>　${win ? '你贏了！' : '你輸了…'}`);
       }
     } else if (this.score[w] >= 11) this.score = [0, 0];
   }
@@ -197,7 +198,7 @@ export class Match {
     if (pl.leave) return;
     if (!pl.swung && pl.left < 0.14 && d < REACH + 0.6 && c.state === 'free') { c.attack(); pl.swung = true; }
     if (pl.left <= 0 && d < REACH && c.held?.kind === 'racket' && !pl.miss) {
-      const q = Math.random(), type = this.p.y > 1.75 && q < (this.ambient ? 0.2 : 0.16) ? 'smash' : q < 0.4 ? 'drop' : q < 0.55 ? 'drive' : 'clear';
+      const q = Math.random(), type = this.p.y > 1.75 && q < (this.ambient ? 0.2 : 0.16 + (this.sides[r].brain.skill || 0) * 0.13) ? 'smash' : q < 0.4 ? 'drop' : q < 0.55 ? 'drive' : 'clear';
       this.hit(r, type, null, 0.25 + this.rally * 0.015);
     }
   }

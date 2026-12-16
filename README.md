@@ -9,7 +9,7 @@
 <br>
 
 **把整間學校搬進瀏覽器的 3D 開放世界遊戲。**<br>
-打架、翹課、騎車、打羽球、躲教官，或者乖乖當個好學生。
+你是開學第一天就遲到的轉學生。跟著劇情認識全班，或是自己去打羽球、拚音樂遊戲、騎車、躲教官。
 
 ![Three.js](https://img.shields.io/badge/Three.js-000000?style=for-the-badge&logo=threedotjs&logoColor=white)
 ![Rapier](https://img.shields.io/badge/Rapier-物理引擎-5b3df5?style=for-the-badge)
@@ -38,13 +38,21 @@
 <td><img src="docs/shop.jpg" alt="合作社購物選單"><br><b>💰 賺錢花錢</b><br>上課、投籃、解任務都有錢拿，到合作社買便當、提神飲料和球拍。被教官抓到要罰款。</td>
 <td><img src="docs/keys.jpg" alt="Esc 選單的按鍵設定"><br><b>🎛 GTA5 風格介面</b><br>按 Esc 看地圖、任務和統計，也能改每一個按鍵、音量、滑鼠靈敏度和畫質。</td>
 </tr>
+<tr>
+<td><img src="docs/story.jpg" alt="在學務處跟王教官對話"><br><b>📖 序章加六章的故事</b><br>從遲到打卡開始，幫同學跑腿、送奶茶、找回被拿走的小說。<a href="docs/STORY.md">故事規劃</a></td>
+<td><img src="docs/dragon.jpg" alt="廖英傑使出降龍十八掌"><br><b>🐉 有些同學惹不起</b><br>每個人有自己的座位、作息和脾氣。桌椅倒了有人扶，欺負人會有人出面。</td>
+</tr>
+<tr>
+<td><img src="docs/rhythm.jpg" alt="音樂遊戲星軌"><br><b>🎹 音樂遊戲 PK</b><br>下課找劉子綦比手速，三首原創曲，用鍵盤或手指都能玩。</td>
+<td><img src="docs/qingfeng.jpg" alt="晴峰樓一樓學務處"><br><b>🏢 走得進去的晴峰樓</b><br>地下室合作社、一樓學務處、二樓校長室，一路爬到四樓的電腦教室和美術教室。</td>
+</tr>
 </table>
 
 <div align="center">
 
 | 🗺 校園 | 👥 角色 | 🎯 任務 | 🎵 音樂 |
 |:---:|:---:|:---:|:---:|
-| 依校園導覽圖<br>蓋出整間學校 | **15** 位<br>各有日常作息 | **27** 個<br>完成有獎金 | **6** 首原創曲<br>隨情況切換 |
+| 依校園導覽圖<br>蓋出整間學校 | **20** 位<br>各有日常作息 | **33** 個<br>完成有獎金 | **6** 首原創曲<br>隨情況切換 |
 
 </div>
 
@@ -55,7 +63,7 @@
 
 <img src="docs/map.jpg" alt="遊戲內的校園導覽圖" width="100%">
 
-向陽樓（教室、大樓梯、二樓大廳）和活動中心可以走進去，其他大樓目前只有外觀。
+向陽樓（教室、大樓梯、二樓大廳）、晴峰樓（地下室合作社到四樓）和活動中心可以走進去，其他大樓目前只有外觀。
 
 ## ⌨️ 操作
 

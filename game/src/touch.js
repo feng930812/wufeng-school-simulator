@@ -5,6 +5,7 @@ export function setupTouch({ onLook, actions }) {
   const css = document.createElement('style');
   css.textContent = `
   #tc { position: fixed; inset: 0; z-index: 3; touch-action: none; }
+  body.paused #tc, body.paused #mbtn { visibility: hidden; }
   #tc .stick { position: absolute; left: 28px; bottom: 28px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); }
   #tc .knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.45); }
   #tc .btns { position: absolute; right: 18px; bottom: 18px; display: grid; grid-template-columns: repeat(3, 58px); gap: 8px; }

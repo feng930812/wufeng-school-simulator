@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as T from './textures.js';
 import { box } from './physics.js';
 import { buildGym } from './gym.js';
+import { buildQingfeng, STAIR_HOLE } from './qingfeng.js';
 import { X, Z, GZ, BOUNDS, BUILDINGS, rectsOf, LAWNS, TREES, PALMS, TRACK, CIRCLE, FLOWER, PAVILION, SPORTS, HOOP_COURTS, DRIVE, AVENUE, PARKING, rng, mapCanvas } from './map.js';
 
 const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
@@ -69,8 +70,10 @@ export function buildCampus(scene, phys, mats, info) {
   const label = (text, w, h, pos, rotY, o = {}) => plane(w, h, new THREE.MeshStandardMaterial({ map: T.textLabel(text, { color: '#3a3a3a', font: 'bold 84px "DFKai-SB","Microsoft JhengHei"', w: Math.round(128 * w / h), h: 128, ...o }), transparent: true }), pos, rotY);
 
   // ------------------------------------------------------------ ground
-  { const g = new THREE.PlaneGeometry(760, 760); g.translate(5, 58, 0); ground(g, M.grass, 0).position.y = -0.02; }
-  poly(BOUNDS, M.plaza, 1);
+  // both big sheets have a hole where the stairs of 晴峰樓 go down to the basement
+  const sheet = (pts, mat, L) => { const s = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))), [a, b, n, e] = STAIR_HOLE; s.holes.push(new THREE.Path([[a, n], [b, n], [b, e], [a, e]].map(([x, z]) => new THREE.Vector2(x, -z)))); return ground(new THREE.ShapeGeometry(s), mat, L); };
+  sheet([[-375, -438], [385, -438], [385, 322], [-375, 322]], M.grass, 0).position.y = -0.02;
+  sheet(BOUNDS, M.plaza, 1);
   for (const [a, b, c, d] of LAWNS) flat(a, b, c, Math.min(d, GZ - 0.3), M.grass, 2);
   flat(...AVENUE, M.pavers, 2);
   flat(...DRIVE, M.asphalt, 2); flat(-19, 10, 30.5, 38, M.asphalt, 2); flat(...PARKING, M.asphalt, 3);
@@ -181,8 +184,8 @@ export function buildCampus(scene, phys, mats, info) {
   // ------------------------------------------------------------ 06 晴峰樓 (4F, white tiles; details on the side facing the track)
   {
     const [r, porch] = bld('晴峰樓'), h = FL * 4 + 0.8, cx = (porch[0] + porch[1]) / 2, [x0, x1, z0, z1] = r;
-    block(x0, x1, 0, h, z0, z1, M.white); facade('n', r, 0.2, h - 0.8, 'white'); facade('s', r, 0.2, h - 0.8, 'white');
-    for (const z of [z0 - 0.7, z1]) for (let k = 1; k <= 3; k++) block(x0, x1, k * FL - 0.2, k * FL + 0.8, z, z + 0.7, M.white, { collide: false });
+    buildQingfeng({ block, plane, flat, label, add, M, std, facade }, phys, info);
+    for (let k = 1; k <= 3; k++) block(x0, x1, k * FL - 0.2, k * FL + 0.8, z0 - 0.7, z0, M.white, { collide: false });
     block(x0 - 0.3, x1 + 0.3, h, h + 0.35, z0 - 0.8, z1 + 0.8, M.roofTeal, { collide: false });
     for (let x = x0 + 5; x < x1 - 4; x += 9) if (Math.abs(x - cx) > 7) { const p = block(x - 3.8, x + 3.8, h + 1.8, h + 1.9, z0 + 4, z1 - 4, M.pv, { collide: false }); p.rotation.x = 0.18; }
     // wings linking to 資源大樓 and the east side: raised, parking underneath
@@ -212,7 +215,7 @@ export function buildCampus(scene, phys, mats, info) {
     block(cx - .05, cx + .05, 4.2, 13, z0 - 7, z0 - 6.9, M.pole, { collide: false });
     plane(1.8, 1.2, new THREE.MeshStandardMaterial({ map: flagTex(), side: THREE.DoubleSide }), V(cx + 0.95, 12.2, z0 - 6.95));
     label('晴　峰　樓', 7, 1.1, V(cx, FL * 3 + 0.3, z1 + 0.78), 0, { color: '#8a6a2a' });
-    block(cx - 3, cx + 3, 3, 3.3, z1, z1 + 2.6, M.white, { collide: false }); block(cx - 1.6, cx + 1.6, 0, 2.8, z1 + 0.04, z1 + 0.1, M.dark, { collide: false });
+    block(cx - 3, cx + 3, 3, 3.3, z1, z1 + 2.6, M.white, { collide: false }); 
   }
 
   buildGym({ add, block, plane, flat, M, std }, phys, info);                                                    // 01 活動中心
@@ -517,18 +520,6 @@ function outdoorProps(phys, scene, info) {
     g.position.set(6.6, 0, 15.0);
     const vp = phys.addProp(g, { mass: 260, kind: 'vending', name: '販賣機', breakable: 60, hp: 3 });
     vp.vendFront = new THREE.Vector3(6.6, 0, 15.9);
-  }
-  // 合作社: a stall against the front wall of 向陽樓 (the use key opens the shop)
-  {
-    const X = 2.2, Z = 14.95, g = new THREE.Group(), wood = M(0xa9743f), white = M(0xf1ede2), goods = [0xd23a3a, 0xf0b428, 0x2f9a5a, 0x2c6fbf, 0xe87a2a, 0xffffff].map((c) => M(c));
-    g.add(box(2.6, 0.95, 0.6, wood, 0, 0.475, 0.3)); g.add(box(2.7, 0.05, 0.7, white, 0, 0.97, 0.3)); g.add(box(2.6, 2.3, 0.08, white, 0, 1.15, -0.55));
-    for (const y of [1.25, 1.65]) { g.add(box(2.4, 0.04, 0.26, wood, 0, y, -0.38)); for (let i = 0; i < 9; i++) g.add(box(0.14, 0.17 + (i * 7 % 5) * 0.02, 0.12, goods[(i * 5 + Math.round(y * 10)) % 6], -1.05 + i * 0.26, y + 0.12, -0.36)); }
-    for (let i = 0; i < 5; i++) g.add(box(0.2, 0.1, 0.16, goods[i % 6], -1 + i * 0.36, 1.05, 0.35));
-    for (const x of [-1.28, 1.28]) g.add(box(0.07, 2.45, 0.07, white, x, 1.225, 0.75));
-    const red = M(0xd8342c); for (let i = 0; i < 9; i++) { const s = box(0.3, 0.03, 1.55, i % 2 ? white : red, -1.2 + i * 0.3, 2.42, 0.2); s.rotation.x = 0.16; g.add(s); }
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.42), new THREE.MeshStandardMaterial({ map: T.textLabel('合作社', { font: 'bold 90px "Microsoft JhengHei"', color: '#ffffff', bg: '#1d6b3a' }), roughness: 0.6 })); sign.position.set(0, 2.02, 0.98); g.add(sign);
-    g.position.set(X, 0, Z); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(g);
-    phys.addStaticBox(1.35, 1.2, 0.6, new THREE.Vector3(X, 1.2, Z)); info.shop = new THREE.Vector3(X, 0, Z + 1.35);
   }
   // bicycles: racks inside the gate, beside 向陽樓, by 晴峰樓 and in the 車棚
   const bikeCols = [0x2c6fbf, 0xd23a3a, 0x2f9a5a, 0xeeeeee, 0x222222, 0xe8b02a].map((c) => M(c, { metalness: 0.4, roughness: 0.5 })), ghost = new THREE.MeshBasicMaterial({ visible: false });
