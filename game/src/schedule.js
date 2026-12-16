@@ -36,7 +36,7 @@ export class Schedule {
     const m = Math.max(0, Math.floor(this.left / 60)), s = Math.max(0, Math.floor(this.left % 60)).toString().padStart(2, '0');
     if (this.inClass) {
       const seated = this.playerSeated();
-      this.el.innerHTML = `<b style="color:#ff9a5c">上課中</b>　${LESSONS[this.lesson % LESSONS.length]}　${m}:${s}<div style="font-size:12px;opacity:.85">${seated ? '坐好了（時間加速 ×4）' : (document.body.classList.contains('touch') ? '快回座位坐好！（按「坐」）' : '快回座位坐好！（按 C）')}</div>`;
+      this.el.innerHTML = `<b style="color:#ff9a5c">上課中</b>　${LESSONS[this.lesson % LESSONS.length]}　${m}:${s}<div style="font-size:12px;opacity:.85">${seated ? '坐好了（時間加速 ×4）' : (document.body.classList.contains('touch') ? '快回座位坐好！（按「坐」）' : '快回座位坐好！（按 X）')}</div>`;
       // standing around in class gets you in trouble
       const teacher = g.homeroom;
       if (!seated && g.player.alive && teacher?.alive && teacher.pos.distanceTo(new THREE.Vector3(0, 0, -3.8)) < 3) {
@@ -56,7 +56,7 @@ export class Schedule {
   startClass() {
     const g = this.game;
     this.phase = 'class'; this.left = CLASS; this.grace = 0; this.warns = 0;
-    g.audio.bell(); g.feed(document.body.classList.contains('touch') ? '🔔 上課鐘響了，回座位坐好（坐）' : '🔔 上課鐘響了，回座位坐好（C）');
+    g.audio.bell(); g.feed(document.body.classList.contains('touch') ? '🔔 上課鐘響了，回座位坐好（坐）' : '🔔 上課鐘響了，回座位坐好（X）');
     g.setBoard?.(LESSONS[this.lesson % LESSONS.length]);
     for (const b of g.brains) b.classTime?.(true);
   }

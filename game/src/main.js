@@ -8,6 +8,10 @@ import { Sfx } from './audio.js';
 import { Nav } from './nav.js';
 import { isTouch, setupTouch } from './touch.js';
 import { Minimap } from './minimap.js';
+import { Inventory } from './inventory.js';
+import { Match, WIN } from './badminton.js';
+import { makeRacket, COURT } from './gym.js';
+import { GYM, TRACK } from './map.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -23,8 +27,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = skyTexture();
-scene.fog = new THREE.Fog(0xcfe0ea, 60, 160);
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 330);
+scene.fog = new THREE.Fog(0xcfe0ea, 90, 340);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.08, 480);
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x8a8170, 1.25); scene.add(hemi);
@@ -159,11 +163,16 @@ const S = () => game.score;
 const K = (k, t) => (isTouch ? t : k);
 const MISSIONS = [
   { t: `跟同學聊天（${K('T', '聊')}）`, ok: () => S().talks >= 1 },
-  { t: `拿起一張椅子（${K('E', '撿')}）`, ok: () => S().chair },
-  { t: `把東西丟出去砸人（${K('F', '丟')}）`, ok: () => S().throwHits >= 1 },
+  { t: `撿起一張椅子（${K('E', '撿')}）`, ok: () => S().chair },
+  { t: `把東西丟出去砸人（${K('右鍵瞄準＋左鍵', '丟')}）`, ok: () => S().throwHits >= 1 },
   { t: '上完一堂課（上課鐘響要坐好）', ok: () => (S().classes || 0) >= 1 },
-  { t: '走出教室，到校門口看看（看右下小地圖）', ok: () => S().gate },
-  { t: `騎腳踏車或機車（靠近按 ${K('C', '坐')}）`, ok: () => S().rode },
+  { t: `走出教室，到校門口看看（${K('M 開大地圖', '圖')}）`, ok: () => S().gate },
+  { t: '撿兩樣道具並切換（滾輪、數字鍵或按住 Tab）', ok: () => S().swapped },
+  { t: '到活動中心打一場羽球', ok: () => (S().badminton || 0) >= 1 },
+  { t: '羽球贏志明一場', ok: () => (S().badmintonWins || 0) >= 1 },
+  { t: '在操場跑道上繞一圈', ok: () => (S().laps || 0) >= 1 },
+  { t: '走大樓梯上向陽樓二樓大廳', ok: () => S().hall },
+  { t: `騎腳踏車或機車（靠近按 ${K('F', '車')}）`, ok: () => S().rode },
   { t: '騎車撞飛一個人', ok: () => (S().rammed || 0) >= 1 },
   { t: '上課時從手機袋拿手機偷滑，沒被抓', ok: () => S().phoneSneak >= 1 },
   { t: '去向陽樓門口的販賣機買飲料喝', ok: () => S().drinks >= 1 },
@@ -174,7 +183,7 @@ const MISSIONS = [
   { t: '惹到教官來抓你（★★）', ok: () => S().wanted },
   { t: '從教官手上逃走（麻煩值歸零）', ok: () => S().escaped >= 1 },
   { t: '被教官追的時候翹出校門（★★ 以上）', ok: () => S().ditch },
-  { t: '到籃球場投進一球（拿球面向籃框丟）', ok: () => (S().baskets || 0) >= 1 },
+  { t: '到綜合球場投進一球（拿球瞄準籃框丟）', ok: () => (S().baskets || 0) >= 1 },
   { t: '跟外班的學生打一架（打趴一個）', ok: () => game.chars.some((c) => c.other && !c.alive) },
   { t: '打趴全班', ok: () => game.chars.every((c) => c.isPlayer || c === game.teacher || c === game.homeroom || c.other || !c.alive) && game.chars.length > 2 },
   { t: '打倒王教官', ok: () => (S().teacher || 0) >= 1 },
@@ -198,10 +207,10 @@ function updateMissions() {
 
 // ---------------------------------------------------------------- world queries
 game.campusPoint = () => {
-  const r = Math.random();
-  if (r < 0.55) return new THREE.Vector3(11.5 + Math.random() * 5, 0, -30 + Math.random() * 72);       // palm avenue
-  if (r < 0.85) return new THREE.Vector3(-3 + Math.random() * 38, 0, 18 + Math.random() * 22);         // front plaza
-  return new THREE.Vector3(20.65 + Math.random() * 0.5, 0, -28 + Math.random() * 30);                  // 勵志樓 arcade (between columns and wall)
+  const hs = game.room.hangouts; let r = Math.random() * hs.reduce((a, h) => a + h[4], 0);
+  const h = hs.find((x) => (r -= x[4]) <= 0) || hs[0], v = new THREE.Vector3();
+  for (let k = 0; k < 8; k++) { v.set(h[0] + Math.random() * (h[1] - h[0]), 0, h[2] + Math.random() * (h[3] - h[2])); if (!game.nav?.out || game.nav.out.free(v.x, v.z)) break; }   // not inside a trunk or a kerb
+  return v;
 };
 game.randomPoint = () => {
   const hw = ROOM.W / 2 - 0.6, hd = ROOM.D / 2 - 0.6;
@@ -238,10 +247,11 @@ game.nearestPickable = (pos, r) => {
 
 // melee: called at the impact frame of an attack
 game.resolveAttack = (att) => {
+  if (att.match) { game.audio.whoosh(); return; }          // swinging at a shuttle, not at people
   game.testLog(`attack by ${att.name}${att.held ? ' with ' + att.held.name : ''}`);
   const f = att.forward;
   const held = att.held;
-  const reach = held ? (held.kind === 'broom' ? 2.0 : 1.5) : 1.1, arc = held ? (held.kind === 'broom' ? 0.2 : 0.35) : 0.55;
+  const reach = held ? (held.kind === 'broom' ? 2.0 : held.kind === 'racket' ? 1.65 : 1.5) : 1.1, arc = held ? (held.kind === 'broom' ? 0.2 : 0.35) : 0.55;
   const dmg = held ? held.damage : (att.attackKind === 'Punch2' ? 11 : 8);
   let any = false;
   for (const c of game.chars) {
@@ -321,33 +331,61 @@ function thrownHits() {
 // ---------------------------------------------------------------- input
 const keys = new Set();
 let mouseL = false, mouseR = false, yaw = Math.PI, pitch = 0.22, camDist = 3.2, locked = false;
+// Layout follows GTA V on PC: F vehicle, Tab item wheel, scroll / 1-8 switch, right mouse aim, E context, Space jump / handbrake,
+// V camera, C look back, M map. School extras: X sit, G put down, T talk, B dance, J report card, P photo.
+const CAMS = [3.2, 5.2, 1.9]; let camIx = 0;
 addEventListener('keydown', (e) => {
-  if (e.repeat) { if (!['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) return; }
+  if (e.code === 'Tab') e.preventDefault();
+  if (e.repeat) return;
   keys.add(e.code);
   const p = game.player; if (!p || !started) return;
-  if (e.code === 'Space') p.jump();
+  const inv = game.inv, riding = p.state === 'ride';
+  if (e.code === 'Space' && !riding) p.jump();
   if (e.code === 'KeyQ') p.roll(moveDir());
-  if (e.code === 'KeyE') interact();
-  if (e.code === 'KeyF') { p.facing = yaw + Math.PI; p.throwHeld(); }
-  if (e.code === 'KeyG') p.dance();
-  if (e.code === 'KeyC') sitToggle();
+  if (e.code === 'KeyE') riding ? game.audio.horn(p.ride.kind) : interact();
+  if (e.code === 'KeyF') vehicle();
+  if (e.code === 'KeyG' && p.held && ['free', 'guard'].includes(p.state)) { const n = p.held.name; p.drop(); feed(`放下了${n}`); }
+  if (e.code === 'KeyB') p.dance();
+  if (e.code === 'KeyX') sitToggle();
   if (e.code === 'KeyT') talk();
-  if (e.code === 'Tab') { e.preventDefault(); reportCard(); }
+  if (e.code === 'Tab' && !riding) inv.openWheel();
+  if (/^Digit[1-8]$/.test(e.code) && !riding) switchTo(+e.code[5] - 2);
+  if (e.code === 'KeyV') { camIx = (camIx + 1) % CAMS.length; camDist = CAMS[camIx]; }
+  if (e.code === 'KeyM') game.minimap.toggle();
+  if (e.code === 'KeyJ') reportCard();
   if (e.code === 'KeyP') takePhoto();
   if (e.code === 'KeyH') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Tab' && game.inv?.wheel) { game.inv.closeWheel(); noteSwap(); } });
+addEventListener('blur', () => { keys.clear(); mouseL = mouseR = false; if (game.inv) game.inv.wheel = null; });
+function noteSwap() { if (game.inv.items.length >= 2) game.score.swapped = true; }
+function switchTo(i) { if (game.inv.select(i)) noteSwap(); }
+// left mouse / touch 拳: swing at the shuttle, throw when aiming, otherwise hit
+function primary() {
+  const p = game.player;
+  if (p.match) { p.match.playerSwing(mouseR || !!touch?.guard); return; }
+  if (mouseR && p.held) { p.facing = yaw + Math.PI; p.throwHeld(); return; }
+  p.attack();
+}
 addEventListener('mousedown', (e) => {
   if (!started || isTouch) return;
-  if (!locked) { try { renderer.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* not allowed here */ } return; }
-  if (e.button === 0) { mouseL = true; game.player.attack(); }
+  if (!locked && !AUTO) { try { renderer.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* not allowed here */ } return; }
+  if (game.inv.wheel) return;
+  if (e.button === 0) { mouseL = true; primary(); }
   if (e.button === 2) mouseR = true;
 });
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('wheel', (e) => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.002, 1.6, 7); });
+addEventListener('wheel', (e) => {
+  if (!started || !game.inv || !e.deltaY) return;
+  const d = Math.sign(e.deltaY);
+  if (game.inv.wheel) game.inv.wheelStep(d);
+  else if (game.player.state === 'ride') camDist = THREE.MathUtils.clamp(camDist + d * 0.3, 1.6, 7);
+  else { game.inv.cycle(d); noteSwap(); }
+});
 addEventListener('mousemove', (e) => {
   if (!locked) return;
+  if (game.inv?.wheel) { game.inv.wheelMove(e.movementX, e.movementY); return; }
   lastLookT = performance.now(); yaw -= e.movementX * 0.0025; pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.0022, -0.6, 1.1);
 });
 document.addEventListener('pointerlockchange', () => {
@@ -363,28 +401,74 @@ document.addEventListener('pointerlockchange', () => {
 });
 $('pause').addEventListener('click', () => renderer.domElement.requestPointerLock());
 
+// F: get on the nearest bike / scooter (walks up to it first), or get off
+let goMount = null;
+function nearestVehicle(r) {
+  let best = null, bd = r; const p = game.player.pos;
+  for (const v of game.phys.props.values()) {
+    if ((v.kind !== 'bike' && v.kind !== 'scooter') || v.broken || v.held || v.sitter) continue;
+    const t = v.body.translation(), d = Math.hypot(t.x - p.x, t.z - p.z) + Math.abs(t.y - p.y); if (d < bd) { bd = d; best = v; }
+  }
+  return best;
+}
+function vehicle() {
+  const p = game.player;
+  if (p.state === 'ride') { p.dismount(); return; }
+  if (goMount) { goMount = null; return; }
+  if (p.state === 'sit') { p.standUp(); return; }
+  if (p.state !== 'free' || p.match) return;
+  const v = nearestVehicle(4.5);
+  if (!v) { feed('附近沒有車可以騎（小地圖：校門、車棚、晴峰樓旁有車）'); return; }
+  game.inv.stow(); goMount = { v, t: 4 };
+}
+// steps the walk-up; returns a move vector while it is active
+function mountStep(dt, move) {
+  const p = game.player, v = goMount.v;
+  if (move.lengthSq() > 0.01 || (goMount.t -= dt) < 0 || v.broken || v.sitter || v.held || p.state !== 'free') { goMount = null; return null; }
+  const t = v.body.translation(), d = new THREE.Vector3(t.x - p.pos.x, 0, t.z - p.pos.z);
+  if (d.length() < 1.15) {
+    goMount = null;
+    if (p.mount(v)) { feed(v.kind === 'scooter' ? '🛵 騎上機車！W 油門、S 煞車、A/D 轉彎、空白手煞車、F 下車' : '🚲 騎上腳踏車！W 踩、S 煞車、A/D 轉彎、F 下車'); game.score.rode = true; }
+    return null;
+  }
+  return d.normalize();
+}
 function sitToggle() {
   const p = game.player;
   if (p.state === 'sit') p.standUp();
-  else if (p.state === 'ride') p.dismount();
-  else if (!p.held) {
-    // a bike or scooter close by? ride it
-    let best = null, bd = 1.5;
-    for (const pr of game.phys.props.values()) {
-      if ((pr.kind !== 'bike' && pr.kind !== 'scooter') || pr.broken || pr.held || pr.sitter) continue;
-      const d = pr.group.position.distanceTo(p.pos); if (d < bd) { bd = d; best = pr; }
-    }
-    if (best && p.mount(best)) { game.feed(best.kind === 'scooter' ? '🛵 騎上機車！（Shift 加速，C 下車）' : '🚲 騎上腳踏車！（Shift 加速，C 下車）'); game.score.rode = true; return; }
+  else if (p.state === 'free' && !p.match) {
     const ch = game.room.seats.map((st) => st.chair).filter((c) => !c.broken && !c.held && !c.sitter)
       .sort((a, b) => a.group.position.distanceTo(p.pos) - b.group.position.distanceTo(p.pos))[0];
-    if (ch && ch.group.position.distanceTo(p.pos) < 1.3) p.sitOn(ch);
+    if (ch && ch.group.position.distanceTo(p.pos) < 1.3) { game.inv.stow(); p.sitOn(ch); }
   }
 }
+// badminton with 志明 (the regular waiting by the first court)
+function matchHost() {
+  const b = game.gymHost, p = game.player; if (!b || game.match || !b.ch.alive) return null;
+  const c = game.room.courts[0], q = p.pos;
+  const onCourt = Math.abs(q.x - c.cx) < COURT.L / 2 + 1 && Math.abs(q.z - c.cz) < COURT.W / 2 + 0.8;
+  return b.ch.pos.distanceTo(q) < 2.6 || onCourt && b.ch.pos.distanceTo(q) < 14 ? b : null;
+}
+function startMatch(b) {
+  const p = game.player, inv = game.inv, c = game.room.courts[0];
+  if (b.mode === 'fight') { game.speech(b.ch, '先打完架再說！'); return; }
+  const k = inv.find('racket');
+  if (k >= 0) inv.select(k);
+  else { if (!inv.pick(makeRacket(game.phys, p.chest, 1))) return; feed('志明借你一支球拍'); }
+  const t = { x: c.cx - 3.6, y: p.body.translation().y, z: c.cz };
+  p.body.setTranslation(t, true); p.body.setNextKinematicTranslation(t); p.facing = Math.PI / 2; p.vel.set(0, 0, 0);
+  yaw = -Math.PI / 2; pitch = 0.36; goMount = null;
+  game.match = new Match(game, c, [{ ch: p, brain: null }, { ch: b.ch, brain: b }]);
+  game.speech(b.ch, '來啊！你先發球'); feed(`🏸 先得 ${WIN} 分獲勝　黃圈是落點，跑過去按${isTouch ? '「拳」' : '左鍵'}`);
+}
+game.startMatch = () => startMatch(game.gymHost);
 let touch = null;
+function axes() {
+  if (touch && (touch.x || touch.y)) return [-touch.y, touch.x];
+  return [(keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0)];
+}
 function moveDir() {
-  let f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-  let s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-  if (touch && (touch.x || touch.y)) { f = -touch.y; s = touch.x; }
+  const [f, s] = axes();
   const fw = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const rt = new THREE.Vector3(-fw.z, 0, fw.x);
   const v = fw.multiplyScalar(f).add(rt.multiplyScalar(s));
@@ -432,24 +516,29 @@ function usePhone() {
   } else feed(['📱 滑手機中…', '📱 群組又在吵', '📱 有人標記你'][Math.random() * 3 | 0]);
 }
 function interact() {
-  const p = game.player;
-  if (!p.held && nearPhoneBag(p.pos) && p.state === 'free') {
+  const p = game.player, inv = game.inv;
+  if (p.match) { p.match.end('🏸 你結束了比賽'); return; }
+  if (nearPhoneBag(p.pos) && p.state === 'free') {
     game.hasPhone = !game.hasPhone;
     feed(game.hasPhone ? '📱 從手機袋拿出手機（坐下後按 ' + (isTouch ? '撿' : 'E') + ' 偷滑）' : '📱 把手機放回手機袋');
     if (game.hasPhone && game.schedule?.inClass) { game.addHeat(5); feed('上課時間拿手機…老師在看喔'); }
     return;
   }
-  if (!p.held && game.hasPhone && p.state === 'sit') { usePhone(); return; }
-  if (p.held?.kind === 'drink' && p.state === 'free') { drink(p); return; }
-  if (p.held) { p.drop(); feed('放下了'); return; }
+  if (game.hasPhone && p.state === 'sit') { usePhone(); return; }
+  if (p.state !== 'free') return;
+  if (p.held?.kind === 'drink') { drink(p); return; }
   const vm = nearVending(p.pos);
-  if (vm && p.state === 'free') {
-    const t = vm.body.translation();
-    const pr = spawnDrink(new THREE.Vector3(t.x, 0.35, t.z + 0.55));
-    p.pick(pr); feed(`🥤 買了一罐<b>${pr.name}</b>（再按 ${isTouch ? '撿' : 'E'} 喝掉，也可以丟人）`); game.audio.thud?.(); return;
+  if (vm) {
+    const t = vm.body.translation(), pr = spawnDrink(new THREE.Vector3(t.x, 0.35, t.z + 0.55));
+    if (inv.pick(pr)) feed(`🥤 買了一罐<b>${pr.name}</b>（再按 ${isTouch ? '撿' : 'E'} 喝掉，也可以丟人）`);
+    game.audio.thud?.(); return;
   }
   const prop = game.nearestPickable(p.pos.addScaledVector(p.forward, 0.4), 1.1);
-  if (prop) { p.pick(prop); if (prop.kind === 'chair') game.score.chair = 1; feed(`拿起了<b>${prop.name}</b>（${isTouch ? '拳＝揮、丟＝丟出去' : '左鍵揮、F 丟'}）`); }
+  const host = matchHost(); if (host && prop?.kind !== 'racket') { startMatch(host); return; }
+  if (prop && inv.pick(prop)) {
+    if (prop.kind === 'chair') game.score.chair = 1;
+    noteSwap(); feed(`撿起<b>${prop.name}</b>（${isTouch ? '拳＝揮、丟＝丟出去、換＝切換' : '左鍵揮、右鍵瞄準＋左鍵丟、滾輪切換'}）`);
+  }
 }
 function talk() {
   const p = game.player;
@@ -463,15 +552,28 @@ function talk() {
 
 // ---------------------------------------------------------------- camera
 const camRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-let rideZoom = 0, lastLookT = 0;
+let rideZoom = 0, lastLookT = 0, aimK = 0, shadowR = 12;
+const inGym = (q) => q.x > GYM[0] && q.x < GYM[1] && q.z > GYM[2] && q.z < GYM[3];
+const inHall = (q) => q.x > -4.8 && q.x < 7.45 && q.z > -32.7 && q.z < 14.2;      // anywhere inside 向陽樓
+const aiming = () => mouseR && !!game.player.held && !game.player.match && game.player.state !== 'ride';
 function updateCamera(dt) {
   const p = game.player;
   // shadow frustum follows the player so the campus outside gets shadows too
-  const pp = p.pos; sun.target.position.set(Math.round(pp.x), 0, Math.round(pp.z)); sun.position.copy(sun.target.position).add(sunOff);
-  const focus = p.pos.add(new THREE.Vector3(0, 1.55, 0));
-  const back = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-  focus.addScaledVector(right, 0.35);
+  const pp = p.pos, wide = !(pp.x < 4.6 && Math.abs(pp.z) < 5.6), R = wide ? 32 : 12;      // tight and crisp in the classroom, wide outside
+  if (R !== shadowR) { shadowR = R; Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, far: wide ? 130 : 50 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = wide ? 0.07 : 0.03; }
+  sun.target.position.set(Math.round(pp.x), 0, Math.round(pp.z)); sun.position.copy(sun.target.position).addScaledVector(sunOff, wide ? 2.6 : 1);
+  // the two room lamps follow the player into the gym
+  const gym = inGym(pp);
+  if (gym !== updateCamera.gym) {
+    updateCamera.gym = gym;
+    roomLight.position.set(...(gym ? [48, 8.5, 27.4] : [0, ROOM.H - 0.4, 0])); roomLight2.position.set(...(gym ? [64, 8.5, 27.4] : [0, ROOM.H - 0.4, -3.5]));
+    for (const [l, i] of [[roomLight, 6], [roomLight2, 4]]) { l.intensity = gym ? 90 : i; l.distance = gym ? 45 : 12; }
+  }
+  const focus = p.pos.add(new THREE.Vector3(0, 1.55, 0)), vy = keys.has('KeyC') ? yaw + Math.PI : yaw;      // C: look behind
+  aimK += ((aiming() ? 1 : 0) - aimK) * Math.min(1, dt * 10);
+  const back = new THREE.Vector3(Math.sin(vy) * Math.cos(pitch), Math.sin(pitch), Math.cos(vy) * Math.cos(pitch));
+  const right = new THREE.Vector3(Math.cos(vy), 0, -Math.sin(vy));
+  focus.addScaledVector(right, 0.35 + aimK * 0.3);
   // riding: pull back with speed and swing round behind the vehicle unless the player is steering the camera
   const riding = p.state === 'ride';
   rideZoom += ((riding ? 1.4 + p.rideSpeed * 0.12 : 0) - rideZoom) * Math.min(1, dt * 2);
@@ -479,7 +581,7 @@ function updateCamera(dt) {
     let d = (p.facing + Math.PI) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     yaw += d * Math.min(1, dt * 1.6);
   }
-  let dist = camDist + rideZoom;
+  let dist = camDist + rideZoom + (p.match ? 1.6 : 0); dist += (Math.min(dist, 1.7) - dist) * aimK;
   camRay.origin = focus; camRay.dir = back;
   const hit = game.phys.world.castRay(camRay, dist, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, undefined, undefined,
     (col) => { const b = col.parent(); return !b || (b.isDynamic() && b.mass() > 20); });   // walls + big furniture block the camera
@@ -530,7 +632,7 @@ function checkHoops() {
     }
   }
 }
-// ---------------------------------------------------------------- report card (Tab / tap the score panel)
+// ---------------------------------------------------------------- report card (J / tap the score panel)
 function reportCard(show = null) {
   let el = $('report');
   if (!el) {
@@ -544,7 +646,7 @@ function reportCard(show = null) {
   const S = game.score, sc = game.schedule;
   const rows = [
     ['打趴', S.ko], ['砸壞東西', S.broken], ['打破窗戶', S.glass], ['丟中人', S.throwHits], ['騎車撞人', S.rammed || 0],
-    ['投進籃球', S.baskets || 0], ['上完的課', S.classes || 0], ['跟同學聊天', S.talks], ['偷滑手機', S.phoneSneak || 0], ['被打趴', S.downs], ['被教官抓', S.caught || 0],
+    ['投進籃球', S.baskets || 0], ['羽球勝場', `${S.badmintonWins || 0}/${S.badminton || 0}`], ['上完的課', S.classes || 0], ['跟同學聊天', S.talks], ['偷滑手機', S.phoneSneak || 0], ['被打趴', S.downs], ['被教官抓', S.caught || 0],
   ];
   const bad = S.ko * 3 + S.broken + S.glass * 2 + (S.rammed || 0) * 2 + (S.teacher || 0) * 10;
   const good = (S.classes || 0) * 4 + (S.baskets || 0) + S.talks;
@@ -623,25 +725,31 @@ function updateHud(dt = 0.016) {
   $('hp').firstElementChild.style.width = `${p.hp / p.maxHp * 100}%`;
   $('st').firstElementChild.style.width = `${p.stamina}%`;
   $('held').textContent = p.held ? `手上：${p.held.name}` : '';
+  game.inv.draw();
+  { const m = game.match, el = $('match'); el.style.display = m && !m.over ? 'block' : 'none'; if (m) el.innerHTML = `🏸 ${p.name} <b>${m.score[0]} : ${m.score[1]}</b> ${m.sides[1].ch.name}　<small>先得 ${WIN} 分</small>`; }
   const s = game.score;
   $('score').innerHTML = `打趴 <b>${s.ko}</b>　砸壞 <b>${s.broken}</b>　被打趴 <b>${s.downs}</b>${s.teacher ? `　打倒教官 <b>${s.teacher}</b>` : ''}`;
   // prompt
   let prompt = '';
-  let veh = false;
-  if (p.held?.kind === 'drink' && p.state === 'free') prompt = `<b>${isTouch ? '撿' : 'E'}</b> 喝掉${p.held.name}`;
-  else if (!p.held && p.state === 'free' && nearPhoneBag(p.pos)) prompt = `<b>${isTouch ? '撿' : 'E'}</b> ${game.hasPhone ? '把手機放回手機袋' : '拿手機'}`;
-  else if (!p.held && p.state === 'sit' && game.hasPhone) prompt = `<b>${isTouch ? '撿' : 'E'}</b> 偷滑手機${game.schedule?.inClass ? '（小心老師）' : ''}`;
-  else if (!p.held && p.state === 'free' && nearVending(p.pos)) prompt = `<b>${isTouch ? '撿' : 'E'}</b> 買飲料（補血）`;
-  else if (p.held?.kind === 'ball' && game.room.hoops?.some((h) => Math.hypot(h.x - p.pos.x, h.z - p.pos.z) < 9)) prompt = `<b>${isTouch ? '丟' : 'F'}</b> 面向籃框投籃`;
-  else if (p.state === 'ride') prompt = `<b>${isTouch ? '下' : 'C'}</b> 下車　時速 ${Math.round(p.rideSpeed * 3.6)} km`;
-  else if (!p.held) {
-    const pr = game.nearestPickable(p.pos.addScaledVector(p.forward, 0.4), 1.1); if (pr) prompt = `<b>${isTouch ? '撿' : 'E'}</b> 拿起${pr.name}`;
-    if (pr && (pr.kind === 'bike')) { prompt += `　<b>${isTouch ? '騎' : 'C'}</b> 騎車`; veh = true; }
-    else if (!pr) for (const v of game.phys.props.values()) if (v.kind === 'scooter' && !v.broken && !v.sitter && v.group.position.distanceTo(p.pos) < 1.5) { prompt = `<b>${isTouch ? '騎' : 'C'}</b> 騎機車`; veh = true; break; }
+  const k = (key, t) => `<b>${isTouch ? t : key}</b>`;
+  const veh = p.state === 'free' && !p.match ? nearestVehicle(3) : null;
+  if (p.match) {
+    const m = p.match;
+    prompt = m.state === 'serve' && m.server === 0 ? `${k('左鍵', '拳')} 發球（${isTouch ? '搖桿' : 'A/D '}選左右）　${k('E', '撿')} 結束比賽` : `${k('左鍵', '拳')} 擊球　${k('W', '搖桿上')} 吊小球　${k('S', '搖桿下')} 高遠球　${k('右鍵＋左鍵', '防＋拳')} 殺球`;
+  } else if (p.state === 'ride') prompt = `${k('F', '車')} 下車　${k('E', '撿')} 喇叭　時速 ${Math.round(Math.abs(p.rideSpeed) * 3.6)} km`;
+  else if (p.held?.kind === 'drink' && p.state === 'free') prompt = `${k('E', '撿')} 喝掉${p.held.name}`;
+  else if (p.state === 'free' && nearPhoneBag(p.pos)) prompt = `${k('E', '撿')} ${game.hasPhone ? '把手機放回手機袋' : '拿手機'}`;
+  else if (p.state === 'sit') prompt = (game.hasPhone ? `${k('E', '撿')} 偷滑手機${game.schedule?.inClass ? '（小心老師）' : ''}　` : '') + `${k('X', '坐')} 站起來`;
+  else if (p.state === 'free' && nearVending(p.pos)) prompt = `${k('E', '撿')} 買飲料（補血）`;
+  else {
+    const pr = p.state === 'free' ? game.nearestPickable(p.pos.addScaledVector(p.forward, 0.4), 1.1) : null, host = p.state === 'free' && matchHost();
+    if (p.held?.kind === 'ball' && game.room.hoops?.some((h) => Math.hypot(h.x - p.pos.x, h.z - p.pos.z) < 9)) prompt = `${k('右鍵瞄準＋左鍵', '丟')} 投籃`;
+    else if (host && pr?.kind !== 'racket') prompt = `${k('E', '撿')} 跟${host.ch.name}打羽球`;
+    else if (pr) prompt = `${k('E', '撿')} 撿起${pr.name}`;
+    if (veh) prompt += `${prompt ? '　' : ''}${k('F', '車')} 騎${veh.name}`;
   }
-  const near = game.chars.find((c) => c !== p && c.alive && c.pos.distanceTo(p.pos) < 1.8);
+  const near = !p.match && p.state !== 'ride' && game.chars.find((c) => c !== p && c.alive && c.pos.distanceTo(p.pos) < 1.8);
   if (near) prompt += `${prompt ? '　' : ''}<b>${isTouch ? '聊' : 'T'}</b> 跟${near.name}聊天`;
-  if (isTouch) { const sb = document.querySelector('#touch [data-a=sit], [data-a=sit]'); if (sb) sb.textContent = p.state === 'ride' ? '下' : veh ? '騎' : '坐'; }
   $('prompt').innerHTML = prompt; $('prompt').style.display = prompt ? 'block' : 'none';
   // name tags
   for (const c of game.chars) {
@@ -679,7 +787,9 @@ async function main() {
   game.room = buildClassroom(scene, game.phys);
   game.phys.dbg = (m) => game.testLog(m);
   game.nav = new Nav(game);
-  game.minimap = new Minimap(game, isTouch ? { size: 110, range: 28 } : {});
+  { const o = game.nav.out, from = new THREE.Vector3(9.2, 0, 11.2); game.room.ridePoints = game.room.ridePoints.filter((p) => o.path(from, p)); }   // only places one can ride to
+  game.minimap = new Minimap(game, isTouch ? { size: 110, range: 30 } : {});
+  game.inv = new Inventory(game);
 
   $('load').textContent = '載入角色…';
   const fullRoster = await (await fetch('assets/chars/roster.json')).json();
@@ -731,8 +841,12 @@ async function main() {
   // students from other classes stream in after the game is playable (they're only out on the avenue)
   for (const r of later) {
     loadGLB(`assets/chars/${r.id}/${r.id}.glb`).then((gltf) => {
-      const ch = new Character(game, gltf, { id: r.id, name: r.name, pos: game.campusPoint(), facing: Math.random() * 6 });
+      // three of them are badminton regulars: 志明 waits for a challenger on court 1, 怡君 and 佳穎 play each other next to it
+      const C = game.room.courts, gym = { o_ming: [C[0], 1], o_jun: [C[2], -1], o_ying: [C[2], 1] }[r.id];
+      const home = gym && new THREE.Vector3(gym[0].cx + gym[1] * 3.6, 0, gym[0].cz);
+      const ch = new Character(game, gltf, { id: r.id, name: r.name, pos: home || game.campusPoint(), facing: Math.random() * 6 });
       const b = new Brain(game, ch, 0.35 + Math.random() * 0.4); b.outdoor = true; b.special = true;
+      if (home) { b.gym = home; if (r.id === 'o_ming') { b.host = true; game.gymHost = b; } else (game.pair ||= {})[r.id] = b; }
       ch.other = true; game.chars.push(ch); game.brains.push(b);
     }).catch((e) => console.warn('missing', r.id, e));
   }
@@ -744,7 +858,7 @@ async function main() {
   pl.onHurt = () => {};
   yaw = 0; // camera behind player looking at blackboard (-Z)
   $('start').disabled = false; $('start').textContent = '開始';
-  $('load').textContent = isTouch ? '手機：左下搖桿移動（推到底＝跑），右邊滑動轉視角，右下按鈕出拳/防禦/撿/丟' : '點開始後滑鼠會被鎖定，按 Esc 解除';
+  $('load').textContent = isTouch ? '手機：左下搖桿移動（推到底＝跑），右邊滑動轉視角，右下按鈕出拳/防禦/撿/丟/換道具/騎車' : '點開始後滑鼠會被鎖定，按 Esc 解除';
   document.body.dataset.stage = 'ready';
   if (AUTO) start();
 }
@@ -754,9 +868,9 @@ function start() {
     touch = setupTouch({
       onLook: (dx, dy) => { lastLookT = performance.now(); yaw -= dx * 0.006; pitch = THREE.MathUtils.clamp(pitch + dy * 0.005, -0.6, 1.1); },
       actions: {
-        attack: () => game.player.attack(), roll: () => game.player.roll(moveDir()), jump: () => game.player.jump(),
-        pick: interact, throw: () => { game.player.facing = yaw + Math.PI; game.player.throwHeld(); },
-        talk, sit: sitToggle, dance: () => game.player.dance(),
+        attack: primary, roll: () => game.player.roll(moveDir()), jump: () => game.player.jump(),
+        pick: () => (game.player.state === 'ride' ? game.audio.horn(game.player.ride.kind) : interact()), throw: () => { game.player.facing = yaw + Math.PI; game.player.throwHeld(); },
+        talk, sit: sitToggle, dance: () => game.player.dance(), car: vehicle, map: () => game.minimap.toggle(), swap: () => { game.inv.cycle(1); noteSwap(); },
       },
     });
     document.documentElement.requestFullscreen?.().catch(() => {});
@@ -772,6 +886,23 @@ if (missionDone.size && $('reset')) {
 }
 
 // ---------------------------------------------------------------- loop
+// 怡君 vs 佳穎 on the next court, only while the player is around to see it
+let pairT = 2;
+function ambientMatch(dt) {
+  const a = game.pair?.o_jun, b = game.pair?.o_ying; if (!a || !b) return;
+  const c = game.room.courts[2], near = Math.hypot(c.cx - game.player.pos.x, c.cz - game.player.pos.z) < 60, m = game.pairMatch;
+  if (m && !m.over) { if (near) m.update(dt, null); else m.end(); return; }
+  if (!near || (pairT -= dt) > 0) return; pairT = 3;
+  if ([a, b].every((x) => x.mode === 'idle' && x.ch.alive && x.ch.pos.distanceTo(x.gym) < 2)) game.pairMatch = new Match(game, c, [{ ch: a.ch, brain: a }, { ch: b.ch, brain: b }], true);
+}
+// laps of the running track: accumulate the angle round the infield while staying on the lanes
+const lap = { a: null, sum: 0 };
+function lapCheck(q) {
+  const T = TRACK, dz = q.z - T.cz, d = Math.hypot(q.x - T.cx, dz - THREE.MathUtils.clamp(dz, -T.half, T.half));
+  if (d > T.R + 1.5 || d < T.R - T.lanes * T.lane - 1.5) { lap.a = null; lap.sum = 0; return; }
+  const a = Math.atan2(dz, q.x - T.cx); if (lap.a !== null) { const k = a - lap.a; lap.sum += Math.atan2(Math.sin(k), Math.cos(k)); } lap.a = a;
+  if (Math.abs(lap.sum) >= Math.PI * 2) { lap.sum = 0; game.score.laps = (game.score.laps || 0) + 1; feed(`🏃 跑完一圈！（共 ${game.score.laps} 圈）`); }
+}
 const clock = new THREE.Timer();
 let stepAcc = 0, ambT = 0;
 let acc = 0, gameT = 0;
@@ -782,13 +913,21 @@ function frame() {
   clock.update(); let dt = Math.min(clock.getDelta(), 1 / 20);
   if (!game.player) { renderer.render(scene, camera); return; }
   if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
+  if (game.inv?.wheel) dt *= 0.25;                        // item wheel: slow motion, like GTA
   const p = game.player;
   const frozen = game.freeze || (AUTO && params.get('freeze') && gameT > parseFloat(params.get('freeze')));
   if (started && (locked || AUTO || isTouch) && !frozen) {
     gameT += dt;
     const input = { move: moveDir(), run: keys.has('ShiftLeft') || keys.has('ShiftRight') || !!touch?.run, face: yaw + Math.PI };
-    const guarding = mouseR || !!touch?.guard;
-    if (p.state === 'attack' || guarding) {
+    const guarding = !p.match && (mouseR && !p.held || !!touch?.guard);
+    if (goMount) { const mv = mountStep(dt, input.move); if (mv) input.move = mv; }
+    if (p.state === 'ride') { const [f, s] = axes(); input.drive = { throttle: f, steer: s, brake: keys.has('Space') }; }
+    if (p.match) { input.lock = true; input.face = Math.PI / 2; }
+    if (aiming()) {                                         // right mouse with an item: face where the camera looks, walk
+      input.lock = true; input.run = false;
+      if (p.state === 'free') { let d = input.face - p.facing; d = Math.atan2(Math.sin(d), Math.cos(d)); p.facing += d * Math.min(1, dt * 14); }
+    }
+    if (!p.match && (p.state === 'attack' || guarding)) {
       input.lock = true;
       // soft aim: snap toward the nearest standing person in front of the camera
       const fw = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -803,14 +942,17 @@ function frame() {
       if (best) { const d = best.pos.sub(p.pos); input.face = Math.atan2(d.x, d.z); }
     }
     p.guard(guarding && p.alive);
-    if ((mouseL || touch?.attackHeld) && p.state === 'free' && !p.held) p.attack();
+    if ((mouseL || touch?.attackHeld) && p.state === 'free' && !p.held && !p.match) p.attack();
     if (p.state !== 'down') p.update(dt, input); else p.update(dt, { move: new THREE.Vector3() });
+    if (game.match) { game.match.update(dt, input.move); if (game.match.over) game.match = null; }
+    ambientMatch(dt);
     for (const b of game.brains) b.update(dt);
     updateHeat(dt); updateMissions(); game.schedule.update(dt); checkHoops();
     {
-      const p = game.player, out = p.pos.x > 7.3 || p.pos.z > 14.3 || p.pos.z < -14.3;
+      const p = game.player, q = p.pos, out = !inGym(q) && !inHall(q);
+      lapCheck(q); if (inHall(q) && q.y > 3.3) game.score.hall = true;
       game.audio.engine(p.state === 'ride' ? p.ride?.kind : null, p.rideSpeed || 0);
-      if (p.pos.z > 41) game.score.gate = true;
+      if (q.z > 41 && q.x > 8 && q.x < 24) game.score.gate = true;
       if (p.state === 'ride' && p.rideSpeed > 3) {
         const f = p.forward;
         for (const c of game.chars) {
@@ -847,22 +989,23 @@ function frame() {
   game.fx.update(dt);
   if (game.camOverride) { camera.position.copy(game.camOverride.pos); camera.lookAt(game.camOverride.at); }
   else if (!started && !AUTO) {
-    // title screen: slow fly-around over the palm avenue
+    // title screen: slow fly-around over the campus
     const a = performance.now() * 0.00005;
-    camera.position.set(13 + Math.sin(a) * 34, 21 + Math.sin(a * 2.3) * 2, 12 + Math.cos(a) * 40);
-    camera.lookAt(12, 2, 8);
+    camera.position.set(18 + Math.sin(a) * 62, 36 + Math.sin(a * 2.3) * 4, -8 + Math.cos(a) * 78);
+    camera.lookAt(18, 2, -12);
   } else updateCamera(dt);
   updateHud(dt);
   cullProps(dt);
   renderer.render(scene, camera);
 }
 // small props far from the camera are not worth a draw call each (a chair is ~8 meshes)
-const CULL = { chair: 30, desk: 32, bag: 22, books: 20, pencil: 16, bottle: 18, drink: 22, cone: 45, trash: 40, pot: 50, bike: 55, scooter: 60, broom: 25, pan: 20, ball: 45 };
+const CULL = { chair: 30, desk: 32, bag: 22, books: 20, pencil: 16, bottle: 18, drink: 22, cone: 45, trash: 40, pot: 50, bike: 55, scooter: 60, broom: 25, pan: 20, ball: 45, racket: 25 };
 let cullT = 0;
 function cullProps(dt) {
   if ((cullT -= dt) > 0) return; cullT = 0.2;
   const c = camera.position;
   for (const pr of game.phys.props.values()) {
+    if (pr.stowed) { pr.group.visible = false; continue; }
     const r = CULL[pr.kind]; if (!r) continue;
     const t = pr.body.translation(), dx = t.x - c.x, dz = t.z - c.z;
     pr.group.visible = pr.held || dx * dx + dz * dz < r * r;

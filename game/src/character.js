@@ -105,7 +105,7 @@ export class Character {
   attack() {
     if (this.state === 'attack') { if (this.stateT > 0.15) this.queued = true; return; }
     if (!['free', 'guard'].includes(this.state) || this.stamina < 8) return;
-    this.stamina -= this.held ? 14 : 8;
+    if (!this.match) this.stamina -= this.held ? 14 : 8;
     this.setState('attack');
     this.combo = this.held ? 0 : (this.combo + 1) % 2;
     this.attackKind = this.held ? 'Swing' : (this.combo ? 'Punch' : 'Punch2');
@@ -236,7 +236,8 @@ export class Character {
       want.copy(this.forward).multiplyScalar(this.stateT < 0.55 ? 5.0 : 1.0);
     } else if (this.state === 'attack') {
       if (input.face !== undefined) { let d = input.face - this.facing; d = Math.atan2(Math.sin(d), Math.cos(d)); this.facing += d * Math.min(1, dt * 10); }
-      want.copy(this.forward).multiplyScalar(this.stateT < 0.25 ? 1.2 : 0);
+      if (this.match) want.copy(input.move).multiplyScalar(3);          // badminton: keep moving through the swing
+      else want.copy(this.forward).multiplyScalar(this.stateT < 0.25 ? 1.2 : 0);
     }
     if (this.state === 'dance' && input.move.lengthSq() > 0.001) this.setState('free');
     // knockback decays
@@ -283,7 +284,7 @@ export class Character {
     const s = this.state, t = this.stateT;
     if (s === 'attack') {
       const hitAt = this.attackKind === 'Swing' ? 0.32 : 0.17;
-      const dur = this.attackKind === 'Swing' ? 0.75 : 0.42;
+      const dur = this.match ? 0.45 : this.attackKind === 'Swing' ? 0.75 : 0.42;
       if (!this.hitDone && t >= hitAt) { this.hitDone = true; this.game.resolveAttack(this); }
       if (t >= dur) {
         if (this.queued && this.stamina >= 8) { this.queued = false; this.state = 'free'; this.attack(); }
@@ -323,7 +324,10 @@ export class Character {
     const target = big ? this.pos.add(new THREE.Vector3(0, 1.95, 0)).addScaledVector(f, 0.15) : hp.addScaledVector(f, 0.12);
     if (this.state === 'attack' && big) target.addScaledVector(f, Math.sin(Math.min(1, this.stateT / 0.4) * Math.PI) * 0.7).y -= Math.min(1, this.stateT / 0.35) * 0.8;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.facing);
-    if (this.state === 'attack' && !big) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.min(1.4, this.stateT * 4)));
+    const long = p.kind === 'racket' || p.kind === 'broom';             // swung overhead: cocked back, then down in front
+    if (this.state === 'attack' && long) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.9 + Math.min(1, this.stateT / 0.3) * 2.5));
+    else if (long) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.5));
+    else if (this.state === 'attack' && !big) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.min(1.4, this.stateT * 4)));
     p.body.setNextKinematicTranslation(target);
     p.body.setNextKinematicRotation(q);
   }
@@ -374,7 +378,15 @@ export class Character {
     const scooter = prop.kind === 'scooter';
     const vmax = (scooter ? 11 : 7) * (input.run ? 1 : 0.72);
     let turn = 0;
-    if (input.move.lengthSq() > 0.001) {
+    if (input.drive) {                                     // the player: W/S throttle + brake/reverse, A/D steer, Space handbrake
+      const D = input.drive, v = this.rideSpeed, grip = Math.min(1, Math.abs(v) / 2.2);
+      turn = -D.steer * (scooter ? 1.75 : 2.2) * grip * (D.brake ? 1.5 : 1) * (1 - Math.min(0.35, Math.abs(v) * 0.025)) * Math.sign(v || 1) * dt;
+      this.facing += turn;
+      if (D.brake) this.rideSpeed = Math.sign(v) * Math.max(0, Math.abs(v) - dt * 13);
+      else if (D.throttle > 0.05) this.rideSpeed += (v < 0 ? dt * 9 : (vmax * D.throttle - v) * Math.min(1, dt * (scooter ? 1.3 : 1.7)));
+      else if (D.throttle < -0.05) this.rideSpeed = v > 0.2 ? Math.max(0, v - dt * 10) : Math.max(-2.2, v - dt * 3.5);
+      else this.rideSpeed *= Math.pow(0.45, dt);
+    } else if (input.move.lengthSq() > 0.001) {
       const target = Math.atan2(input.move.x, input.move.z);
       let d = target - this.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
       const rate = this.rideSpeed < 1.5 ? 3.2 : (scooter ? 2.0 : 2.6);
@@ -384,7 +396,7 @@ export class Character {
       if (ahead < -0.2 && this.rideSpeed > 1.5) this.rideSpeed = Math.max(0, this.rideSpeed - dt * 9);   // pull back = brake
       else this.rideSpeed += (vmax * Math.max(0.25, ahead) - this.rideSpeed) * Math.min(1, dt * (scooter ? 1.5 : 2.0));
     } else this.rideSpeed *= Math.pow(0.35, dt);
-    if (this.rideSpeed < 0.05) this.rideSpeed = 0;
+    if (Math.abs(this.rideSpeed) < 0.05 && !(input.drive?.throttle)) this.rideSpeed = 0;
     const f = this.forward;
     this.vy -= 9.81 * dt;
     if (this.grounded) this.vy = 0;

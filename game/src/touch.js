@@ -7,14 +7,14 @@ export function setupTouch({ onLook, actions }) {
   #tc { position: fixed; inset: 0; z-index: 3; touch-action: none; }
   #tc .stick { position: absolute; left: 28px; bottom: 28px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); }
   #tc .knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.45); }
-  #tc .btns { position: absolute; right: 18px; bottom: 18px; display: grid; grid-template-columns: repeat(3, 62px); gap: 10px; }
-  #tc button { width: 62px; height: 62px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(20,24,32,.55); color: #fff; font: 700 15px "Microsoft JhengHei", sans-serif; touch-action: none; }
+  #tc .btns { position: absolute; right: 18px; bottom: 18px; display: grid; grid-template-columns: repeat(3, 58px); gap: 8px; }
+  #tc button { width: 58px; height: 58px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(20,24,32,.55); color: #fff; font: 700 15px "Microsoft JhengHei", sans-serif; touch-action: none; }
   #tc button.big { background: rgba(255,120,60,.75); }
   #tc button.on { background: rgba(80,160,255,.7); }
   body.touch #help { display: none; }
   body.touch #clock { top: 8px !important; left: auto !important; right: 190px; transform: none !important; font-size: 12px !important; padding: 4px 10px !important; min-width: 0 !important; }
   body.touch #clock div { font-size: 10px !important; }
-  body.touch #hud canvas { right: auto !important; left: 50% !important; bottom: auto !important; top: 64px !important; transform: translateX(-50%); display: none; }
+  body.touch #hud > canvas { right: auto !important; left: 50% !important; bottom: auto !important; top: 64px !important; transform: translateX(-50%); display: none; }
   body.touch #score { font-size: 11px; padding: 4px 8px; left: 8px; top: 8px; }
   body.touch #mission { font-size: 11px; padding: 4px 8px; left: 8px; top: 38px; max-width: 220px; }
   body.touch #status { left: 50%; transform: translateX(-50%); top: 8px; bottom: auto; width: 200px; padding: 4px 10px; }
@@ -22,7 +22,9 @@ export function setupTouch({ onLook, actions }) {
   body.touch #status .bar { height: 8px; }
   body.touch #held { font-size: 11px; margin-top: 2px; min-height: 0; }
   body.touch #stars { top: 6px; right: 10px; font-size: 18px; }
-  body.touch #prompt { bottom: 10px; font-size: 13px; padding: 4px 10px; }
+  body.touch #slots { bottom: 6px; } body.touch #slots div { width: 40px; height: 40px; font-size: 18px; line-height: 38px; } body.touch #slots span, body.touch #slots i { display: none; }
+  body.touch #match { left: 8px; top: 114px; font-size: 12px; padding: 2px 10px; }
+  body.touch #prompt { bottom: 54px; font-size: 13px; padding: 4px 10px; }
   body.touch #feed { top: 50px; font-size: 13px; }
   body.touch #big { font-size: 30px; }
   body.touch .tag { font-size: 10px; }
@@ -32,7 +34,8 @@ export function setupTouch({ onLook, actions }) {
   document.body.classList.add('touch');
   const root = document.createElement('div'); root.id = 'tc';
   root.innerHTML = `<div class="stick"><div class="knob"></div></div><div class="btns">
-    <button data-a="talk">聊</button><button data-a="sit">坐</button><button data-a="dance">舞</button>
+    <button data-a="dance">舞</button><button data-a="map">圖</button><button data-a="swap">換</button>
+    <button data-a="talk">聊</button><button data-a="sit">坐</button><button data-a="car">車</button>
     <button data-a="pick">撿</button><button data-a="throw">丟</button><button data-a="jump">跳</button>
     <button data-a="roll">滾</button><button data-a="guard">防</button><button data-a="attack" class="big">拳</button></div>`;
   document.body.appendChild(root);

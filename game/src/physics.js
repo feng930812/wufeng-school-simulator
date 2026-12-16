@@ -19,6 +19,7 @@ export class Physics {
     this.debris = [];
     this.onBreak = null;             // (prop, pos, kind) callback for sfx / score
     this.time = 0;
+    this.statics = [];               // footprints of static boxes, for the outdoor nav grid
   }
 
   static async init(scene) { await RAPIER.init(); return new Physics(scene); }
@@ -28,7 +29,11 @@ export class Physics {
     const desc = RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(pos.x, pos.y, pos.z)
       .setFriction(opts.friction ?? 0.8);
     if (rotY) desc.setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY));
+    this.statics.push({ hx, hy, hz, x: pos.x, y: pos.y, z: pos.z, rot: rotY });
     return this.world.createCollider(desc);
+  }
+  addStaticQuat(hx, hy, hz, pos, q) {
+    return this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(pos.x, pos.y, pos.z).setRotation(q).setFriction(0.8));
   }
 
   // ---- dynamic props --------------------------------------------------------
@@ -256,6 +261,7 @@ export class Physics {
     }
     // sync meshes
     for (const prop of this.props.values()) {
+      if (prop.stowed) continue;                        // in the player's bag
       const t = prop.body.translation(), r = prop.body.rotation();
       prop.group.position.set(t.x, t.y, t.z); prop.group.quaternion.set(r.x, r.y, r.z, r.w);
       if (!prop.held && !prop.riding) {

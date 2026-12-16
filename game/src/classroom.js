@@ -42,7 +42,7 @@ export function buildClassroom(scene, phys) {
   mats.floor.map.repeat.set(W / 0.6, D / 0.6);
   const floor = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), mats.floor));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  phys.addStaticBox(60, 0.5, 60, { x: 0, y: -0.5, z: 0 });            // whole world ground
+  phys.addStaticBox(200, 0.5, 200, { x: 5, y: -0.5, z: -55 });         // whole world ground
   const ceil = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), mats.ceil));
   ceil.rotation.x = Math.PI / 2; ceil.position.y = H;
   phys.addStaticBox(hw, 0.1, hd, { x: 0, y: H + 0.1, z: 0 });
@@ -111,12 +111,6 @@ export function buildClassroom(scene, phys) {
       c.castShadow = true;
     }
   }
-  // outside view behind the windows
-  const view = add(new THREE.Mesh(new THREE.PlaneGeometry(70, 24), new THREE.MeshBasicMaterial({ map: T.outsideView() })));
-  view.position.set(-30, 7, 0); view.rotation.y = Math.PI / 2;
-  // ground outside the window side + low fence so things thrown out stay in the world
-  phys.addStaticBox(0.1, 1, 12, { x: -12, y: 1, z: 0 });
-
   // right wall with two door openings (front z=-4, back z=+4), door width 1.0, height 2.1
   const doorZ = [-hd + 1.2, hd - 1.2], doorW = 1.0, doorH = 2.1, rx = hw + wallT / 2;
   const segs = [[-hd, doorZ[0] - doorW / 2], [doorZ[0] + doorW / 2, doorZ[1] - doorW / 2], [doorZ[1] + doorW / 2, hd]];
@@ -387,7 +381,7 @@ function buildOutside(scene, phys, mats, info) {
   for (let i = 0; i < 5; i++) {
     const g = new THREE.Group();
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), std(0xe0702a)); m.position.y = 0.12; m.userData.half = new THREE.Vector3(0.1, 0.1, 0.1); g.add(m);
-    g.position.set(0.5 + i * 1.2, 0.05, 30 + (i % 2));
+    g.position.set(90 + (i % 2) * 8 + i * 0.3, 0.05, [-44.7, -44, -34, -33.4, -24][i]);
     const ball = phys.addProp(g, { mass: 0.6, kind: 'ball', name: '籃球', pickable: true, damage: 6 });
     ball.body.setLinearDamping(0.01); ball.body.setAngularDamping(0.2);
     for (const pt of ball.parts) pt.col.setRestitution(0.75);

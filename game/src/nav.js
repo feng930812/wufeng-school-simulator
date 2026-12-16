@@ -1,3 +1,4 @@
+// Indoors: fine grid A* over the classroom + corridor (Nav). Outdoors: 1 m grid over the whole campus (OutNav).
 // Grid A* over the classroom + corridor. Furniture footprints are re-rasterised every second,
 // so paths follow the desks wherever they have been knocked to.
 import * as THREE from 'three';
@@ -24,6 +25,7 @@ export class Nav {
       const inExit = x > wallX + 0.1 + R && x < 9.8 && z > 8.3 + R && z < 14 - R;
       this.base[iz * NX + ix] = inRoom || inCorr || inDoor || inExit ? 0 : 1;
     }
+    this.out = new OutNav(game.phys.statics);
     this.rebuild();
   }
   idx(x, z) {
@@ -128,6 +130,58 @@ export class Nav {
   }
 }
 
+// campus-wide 1 m grid, rasterised once from the footprints of every static box a person would bump into
+const OX = -108, OZ = -170, OW = 224, OH = 236;
+class OutNav {
+  constructor(statics) {
+    const g = this.grid = new Uint8Array(OW * OH), pad = 0.5;
+    for (const s of statics) {
+      if (s.y - s.hy > 1.4 || s.y + s.hy < 0.35 || s.hx > 150) continue;
+      const c = Math.cos(s.rot || 0), n = Math.sin(s.rot || 0), ex = Math.abs(c) * s.hx + Math.abs(n) * s.hz + pad, ez = Math.abs(n) * s.hx + Math.abs(c) * s.hz + pad;
+      for (let iz = Math.max(0, Math.floor(s.z - ez - OZ)); iz <= Math.min(OH - 1, s.z + ez - OZ); iz++) for (let ix = Math.max(0, Math.floor(s.x - ex - OX)); ix <= Math.min(OW - 1, s.x + ex - OX); ix++) {
+        const dx = ix + 0.5 + OX - s.x, dz = iz + 0.5 + OZ - s.z;
+        if (Math.abs(dx * c - dz * n) < s.hx + pad && Math.abs(dx * n + dz * c) < s.hz + pad) g[iz * OW + ix] = 1;
+      }
+    }
+    const N = OW * OH; this.cost = new Float32Array(N); this.came = new Int32Array(N); this.seen = new Int32Array(N); this.done = new Int32Array(N); this.run = 0;
+  }
+  cell(x, z) { const ix = Math.floor(x - OX), iz = Math.floor(z - OZ); return ix < 0 || iz < 0 || ix >= OW || iz >= OH ? -1 : iz * OW + ix; }
+  free(x, z) { const i = this.cell(x, z); return i >= 0 && !this.grid[i]; }
+  nearest(x, z) {
+    const i = this.cell(x, z); if (i < 0) return -1; if (!this.grid[i]) return i;
+    const ix = i % OW, iz = (i / OW) | 0; let best = -1, bd = 1e9;
+    for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) { const a = ix + dx, b = iz + dz; if (a < 0 || b < 0 || a >= OW || b >= OH || this.grid[b * OW + a]) continue; const d = dx * dx + dz * dz; if (d < bd) { bd = d; best = b * OW + a; } }
+    return best;
+  }
+  clear(ax, az, bx, bz) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) * 3); for (let k = 1; k < n; k++) if (!this.free(ax + (bx - ax) * k / n, az + (bz - az) * k / n)) return false; return true; }
+  path(from, to) {
+    const s = this.nearest(from.x, from.z), g = this.nearest(to.x, to.z); if (s < 0 || g < 0) return null;
+    if (s === g) return [to.clone().setY(0)];
+    const { grid, cost, came, seen, done } = this, run = ++this.run, gx = g % OW, gz = (g / OW) | 0;
+    const h = (i) => { const dx = Math.abs(i % OW - gx), dz = Math.abs(((i / OW) | 0) - gz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+    const hk = [], hv = [];                                            // binary heap
+    const push = (k, v) => { let i = hk.length; hk.push(k); hv.push(v); while (i) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; };
+    const pop = () => { const r = hv[0], k = hk.pop(), v = hv.pop(), n = hk.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; } hk[i] = k; hv[i] = v; } return r; };
+    cost[s] = 0; came[s] = -1; seen[s] = run; push(h(s), s); let found = false;
+    while (hk.length) {
+      const c = pop(); if (done[c] === run) continue; done[c] = run; if (c === g) { found = true; break; }
+      const cx = c % OW, cz = (c / OW) | 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const a = cx + dx, b = cz + dz; if (!dx && !dz || a < 0 || b < 0 || a >= OW || b >= OH) continue;
+        const n = b * OW + a; if (grid[n] || done[n] === run || dx && dz && (grid[cz * OW + a] || grid[b * OW + cx])) continue;
+        const nc = cost[c] + (dx && dz ? 1.414 : 1); if (seen[n] === run && nc >= cost[n]) continue;
+        seen[n] = run; cost[n] = nc; came[n] = c; push(nc + h(n), n);
+      }
+    }
+    if (!found) return null;
+    const pts = []; for (let c = g; c !== s; c = came[c]) pts.push(new THREE.Vector3(c % OW + 0.5 + OX, 0, ((c / OW) | 0) + 0.5 + OZ)); pts.reverse();
+    const out = []; let ax = s % OW + 0.5 + OX, az = ((s / OW) | 0) + 0.5 + OZ;
+    for (let k = 0; k < pts.length; k++) { const n = pts[k + 1]; if (!n || !this.clear(ax, az, n.x, n.z)) { out.push(pts[k]); ax = pts[k].x; az = pts[k].z; } }
+    if (this.free(to.x, to.z)) out[out.length - 1] = to.clone().setY(0);
+    return out;
+  }
+}
+
 // per-agent path follower
 export class Follower {
   constructor() { this.goal = null; this.pts = null; this.t = 0; }
@@ -136,7 +190,16 @@ export class Follower {
     this.t -= dt;
     const fin = nav.indoor(from), gin = nav.indoor(goal);
     if (fin && !gin && Math.hypot(from.x - EXIT.x, from.z - EXIT.z) < 0.9) { this.pts = null; return goal; }   // out the door
-    if (!fin) { this.pts = null; return gin && Math.hypot(from.x - EXIT.x, from.z - EXIT.z) > 0.8 ? EXIT : null; }
+    this.outside = !fin;
+    if (!fin) {
+      if (gin && Math.hypot(from.x - EXIT.x, from.z - EXIT.z) < 0.8) { this.pts = null; return null; }
+      const to = gin ? EXIT : goal;
+      if (!this.opts || !this.ogoal || Math.hypot(this.ogoal.x - to.x, this.ogoal.z - to.z) > 1.5 || this.t <= 0) { this.ogoal = to.clone(); this.t = 2.5 + Math.random(); this.opts = nav.out.path(from, to); this.pts = null; }
+      const P = this.opts; if (!P || !P.length) return null;
+      while (P.length > 1 && Math.hypot(P[0].x - from.x, P[0].z - from.z) < 0.7) P.shift();
+      return P.length === 1 ? to : P[0];
+    }
+    this.opts = null;
     if (!this.goal || this.goal.distanceTo(goal) > 0.5 || this.t <= 0 || !this.pts) {
       this.goal = goal.clone(); this.t = 1.0;
       this.pts = nav.path(from, goal);

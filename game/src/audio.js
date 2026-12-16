@@ -39,6 +39,9 @@ export class Sfx {
   chime(f, delay) {
     for (const [r, g, d] of [[1, 0.22, 2.4], [2.0, 0.08, 1.4], [2.76, 0.05, 0.9], [5.4, 0.025, 0.5], [0.5, 0.06, 2.8]]) this.tone(f * r, f * r * 0.998, d, { gain: g, delay });
   }
+  shuttle(smash, vol = 1) { this.noise(0.05, { freq: smash ? 2600 : 1900, type: 'bandpass', q: 1.5, gain: 0.8 * vol }); this.tone(smash ? 620 : 480, 240, 0.07, { type: 'triangle', gain: 0.35 * vol }); if (smash) this.noise(0.14, { freq: 1200, type: 'bandpass', q: 0.8, gain: 0.4 * vol }); }
+  swap() { this.noise(0.05, { freq: 1600, type: 'bandpass', q: 2, gain: 0.2 }); }
+  horn(kind) { if (kind === 'scooter') { this.tone(430, 425, 0.3, { type: 'square', gain: 0.12 }); this.tone(540, 535, 0.3, { type: 'square', gain: 0.1 }); } else for (const d of [0, 0.12]) this.tone(2300, 2250, 0.3, { gain: 0.2, delay: d }); }
   step(outdoor) { this.noise(0.05, { freq: outdoor ? 900 : 1400, type: 'bandpass', q: 1.2, gain: 0.07 }); }
   // scooter engine / bike freewheel: one looping voice, retuned every frame
   engine(kind, speed) {

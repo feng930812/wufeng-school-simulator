@@ -39,7 +39,7 @@ export class Brain {
     if (d.lengthSq() < 1e-6) return d;
     d.normalize();
     // outside the nav grid: feel ahead for trunks / walls and slide around them
-    if (g.nav && !g.nav.indoor(ch.pos)) {
+    if (g.nav && !g.nav.indoor(ch.pos) && !(this.follow.opts?.length && Math.hypot(ch.vel.x, ch.vel.z) > 0.4)) {
       const clear = (v) => {
         const side = new THREE.Vector3(v.z, 0, -v.x).multiplyScalar(0.3), o = ch.pos.clone().setY(ch.pos.y + 0.9);
         return !g.rayStatic(o, v, 1.3) && !g.rayStatic(o.clone().add(side), v, 1.1) && !g.rayStatic(o.clone().sub(side), v, 1.1);
@@ -93,8 +93,22 @@ export class Brain {
     }
     if (ch.state === 'ride' && (this.mode === 'fight' || this.inClass)) { ch.dismount(); this.bike = null; }
     if (this.mode === 'fight') { this.hoop = null; this.vend = null; }
+    if (this.gym && this.mode !== 'fight') { this.gymIdle(dt, input); return; }
     if (this.mode === 'fight') this.fight(dt, input);
     else this.idle(dt, input);
+    ch.update(dt, input);
+  }
+  // badminton regulars in 活動中心: play when there is a match, otherwise wait by the court
+  gymIdle(dt, input) {
+    const ch = this.ch, g = this.game;
+    if (this.match) { ch.update(dt, this.match.aiInput(this, dt)); return; }
+    const d = this.gym.clone().sub(ch.pos); d.y = 0;
+    if (d.length() > 0.6) { if (ch.state === 'dance') ch.setState('free'); input.move.copy(this.towards(this.gym, dt)).multiplyScalar(0.8); input.run = d.length() > 12; }
+    else {
+      const p = g.player, near = p.pos.distanceTo(ch.pos) < 7, want = near ? Math.atan2(p.pos.x - ch.pos.x, p.pos.z - ch.pos.z) : -Math.PI / 2;
+      let k = want - ch.facing; k = Math.atan2(Math.sin(k), Math.cos(k)); ch.facing += k * Math.min(1, dt * 4);
+      if (this.t <= 0) { this.t = 9 + Math.random() * 8; if (near && this.host) g.speech(ch, ['要不要打一場？', '來打羽球啦', '缺一個人欸', '你會殺球嗎'][Math.random() * 4 | 0]); }
+    }
     ch.update(dt, input);
   }
   // shoot some hoops: fetch a ball, walk to a spot in front of a ring, shoot, repeat a few times
@@ -116,8 +130,8 @@ export class Brain {
       return true;
     }
     if (!this.spot) {
-      const a = (Math.random() - 0.5) * 1.6, r = 2.5 + Math.random() * 4, dir = H.z < 31 ? 1 : -1;
-      this.spot = new THREE.Vector3(H.x + Math.sin(a) * r, 0, H.z + dir * Math.cos(a) * r);
+      const a = (Math.random() - 0.5) * 1.6, r = 2.5 + Math.random() * 4, f = H.dir, c = Math.cos(a) * r, s = Math.sin(a) * r;
+      this.spot = new THREE.Vector3(H.x + f.x * c - f.z * s, 0, H.z + f.z * c + f.x * s);
     }
     const d = this.spot.clone().sub(ch.pos); d.y = 0;
     if (d.length() > 0.4) { input.move.copy(this.towards(this.spot, dt)).multiplyScalar(0.8); return true; }
@@ -147,7 +161,7 @@ export class Brain {
       const bp = b.group.position, d = Math.hypot(bp.x - ch.pos.x, bp.z - ch.pos.z);
       if (this.t <= 0) { b.claimed = null; this.bike = null; return false; }
       if (d < 1.3 && ch.state === 'free') {
-        if (ch.mount(b)) { b.claimed = null; this.rideGoal = g.room.campusPoints[Math.random() * g.room.campusPoints.length | 0].clone(); this.t = 25; g.speech(ch, ['騎一圈', '借騎一下', '衝啊'][Math.random() * 3 | 0]); }
+        if (ch.mount(b)) { b.claimed = null; this.rideGoal = g.room.ridePoints[Math.random() * g.room.ridePoints.length | 0].clone(); this.t = 40; g.speech(ch, ['騎一圈', '借騎一下', '衝啊'][Math.random() * 3 | 0]); }
       } else input.move.copy(this.towards(bp.clone(), dt)).multiplyScalar(0.8);
       return true;
     }
@@ -174,7 +188,7 @@ export class Brain {
         if (vm && ch.pos.distanceTo(vm.vendFront) < 50) { this.vend = vm; this.t = 40; this.goal = null; this.hoop = null; g.speech(ch, '好渴…去買個飲料'); return; }
       }
       if (r > 0.94 && !this.inClass && ch.state === 'free' && g.room.hoops && ch.pos.distanceTo(g.room.hoops[0]) < 45) {
-        this.hoop = g.room.hoops[Math.random() * g.room.hoops.length | 0]; this.shots = 3 + (Math.random() * 4 | 0); this.t = 45;
+        this.hoop = [...g.room.hoops].sort((a, b) => a.distanceTo(ch.pos) - b.distanceTo(ch.pos))[Math.random() * 2 | 0]; this.shots = 3 + (Math.random() * 4 | 0); this.t = 45;
         this.goal = null; this.talking = null; return;
       }
       if (r < 0.06 && !this.inClass && ch.state === 'free' && !ch.held) {
