@@ -1,6 +1,6 @@
 // Headless test driver (Chrome DevTools Protocol over Node's built-in WebSocket).
 //   node tools/drive.mjs <url> <outPrefix> <steps.json | inline JSON>
-// steps: [{wait: "ready"} | {sleep: ms} | {eval: "js"} | {shot: "name"} | {key: "KeyW", down: true} | {log: "js expr"}]
+// steps: [{wait: "ready"} | {sleep: ms} | {eval: "js"} | {shot: "name"} | {key: "KeyW", down: true} | {log: "js expr"} | {click: [x, y]} (real mouse) | {press: "Escape"} (real key)]
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,6 +53,8 @@ try {
     if (s.eval) { const v = await ev(s.eval); if (v !== undefined) console.log('eval>', typeof v === 'string' ? v : JSON.stringify(v)); }
     if (s.log) console.log(s.log, '=>', JSON.stringify(await ev(s.log)));
     if (s.key) await ev(`dispatchEvent(new KeyboardEvent('${s.down === false ? 'keyup' : 'keydown'}', {code: '${s.key}'}))`);
+    if (s.click) { const [x, y, button = 'left'] = s.click; for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 }); }
+    if (s.press) for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code: s.press, key: s.press });
     if (s.tap) { const [x, y] = s.tap; for (const type of ['touchStart', 'touchEnd']) await send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }); }
     if (s.drag) { const [x0, y0, x1, y1, n = 10] = s.drag; await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] }); for (let k = 1; k <= n; k++) { await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * k / n, y: y0 + (y1 - y0) * k / n }] }); await sleep(30); } if (!s.hold) await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
     if (s.release) await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

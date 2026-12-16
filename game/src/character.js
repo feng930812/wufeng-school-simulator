@@ -15,6 +15,8 @@ const RADIUS = 0.26, HALF = 0.62;           // capsule: total height ~1.76
 const ONE_SHOT = new Set(['Punch', 'Punch2', 'HitBody', 'HitHead', 'Death', 'Roll', 'PickUp', 'Throw', 'Swing',
   'JumpStart', 'JumpLand', 'SitDown', 'StandUp', 'Interact']);
 
+const _fq = new THREE.Quaternion();
+
 export class Character {
   static ARM_RELAX = { axis: new THREE.Vector3(0, 0, 1), angle: -0.27, sign: -1 };
   constructor(game, gltf, opts) {
@@ -35,6 +37,7 @@ export class Character {
     this.arms = ['upperarm_l', 'upperarm_r'].map((n) => this.model.getObjectByName(n)).filter(Boolean);
     this.handL = this.model.getObjectByName('hand_l') || this.model;
     this.head = this.model.getObjectByName('head') || this.model;
+    this.findFingers();
     this.mixer = new THREE.AnimationMixer(this.model);
     this.acts = {};
     for (const c of gltf.animations) {
@@ -123,16 +126,37 @@ export class Character {
   }
   jump() {
     if (this.state !== 'free' || !this.grounded) return;
-    this.vy = 4.6; this.grounded = false; this.play('Jump', 0.1);
+    this.vy = 4.6; this.grounded = false; this.play('Jump', 0.1); if (this.isPlayer) this.game.audio.jump();
   }
   dance() { if (this.state === 'free') { this.setState('dance'); this.play('Dance', 0.3); } else if (this.state === 'dance') this.setState('free'); }
 
-  // damage from another character / object. dir = push direction (world, horizontal)
+  // The clips leave the fingers in the model's flat, spread rest pose. Curl them after the mixer: loosely when idle, into a fist to
+  // punch, guard, hold something or grip the handlebar. Each finger bends about the line across the knuckles (index -> pinky).
+  findFingers() {
+    this.model.updateMatrixWorld(true); this.fingers = []; this.curl = 0.3;
+    const at = (n) => { const b = this.model.getObjectByName(n); return b && new THREE.Vector3().setFromMatrixPosition(b.matrixWorld); };
+    for (const [s, sgn] of [['l', 1], ['r', -1]]) {
+      const a = at(`index_01_${s}`), z = at(`pinky_01_${s}`), w = at(`hand_${s}`), k = at(`middle_01_${s}`); if (!a || !z || !w || !k) continue;
+      const across = z.sub(a).normalize().multiplyScalar(sgn * Character.CURL), palm = new THREE.Vector3().crossVectors(k.sub(w), across).normalize();
+      for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) for (const i of [1, 2, 3]) {
+        const b = this.model.getObjectByName(`${f}_0${i}_${s}`); if (!b) continue;
+        const thumb = f === 'thumb', axis = (thumb ? palm : across).clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
+        this.fingers.push({ b, axis, rest: b.quaternion.clone(), max: thumb ? [0.15, 0.5, 0.7][i - 1] : [1.25, 1.5, 1.1][i - 1] });
+      }
+    }
+  }
+  static CURL = 1;
+  poseHands(dt) {
+    const fist = this.held || ['attack', 'guard', 'ride'].includes(this.state) ? 0.92 : this.state === 'sit' ? 0.15 : 0.3;
+    this.curl += (fist - this.curl) * Math.min(1, dt * 12);
+    for (const f of this.fingers) f.b.quaternion.copy(f.rest).multiply(_fq.setFromAxisAngle(f.axis, f.max * this.curl));
+  }
   relaxArms() {
     const R = Character.ARM_RELAX; if (!R || !R.angle) return;
     const k = ['attack', 'guard', 'hit', 'throw', 'pick', 'down'].includes(this.state) ? 0.35 : 1;
     this.arms.forEach((b, i) => b.rotateOnAxis(R.axis, R.angle * k * (i ? R.sign : 1)));
   }
+  // damage from another character / object. dir = push direction (world, horizontal)
   takeHit(dmg, dir, from, heavy = false) {
     if (this.state === 'down' || this.invuln > 0) return false;
     if (this.state === 'sit') this.standUp(true);
@@ -224,7 +248,7 @@ export class Character {
       const run = input.run && this.stamina > 1;
       speed = run ? 4.2 : 1.6;
       if (this.held && this.held.body.mass() > 6) speed *= 0.7;
-      if (run) this.stamina = Math.max(0, this.stamina - dt * 12);
+      if (run && !(this.boost > 0)) this.stamina = Math.max(0, this.stamina - dt * 12);
       want.copy(input.move).multiplyScalar(speed);
       const target = input.lock && input.face !== undefined ? input.face : Math.atan2(input.move.x, input.move.z);
       let d = target - this.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -244,7 +268,7 @@ export class Character {
     want.add(this.knock); this.knock.multiplyScalar(Math.pow(0.02, dt));
     this.vel.lerp(want, Math.min(1, dt * (this.state === 'free' ? 10 : 6)));
 
-    if (this.state === 'sit') { this.updateCombat(dt); this.root.rotation.y = this.facing; this.mixer.update(dt); this.relaxArms(); this.sync(); return; }
+    if (this.state === 'sit') { this.updateCombat(dt); this.root.rotation.y = this.facing; this.mixer.update(dt); this.relaxArms(); this.poseHands(dt); this.sync(); return; }
     if (this.state === 'ride') { this.updateRide(dt, input); return; }
     // gravity
     this.vy -= 9.81 * dt;
@@ -263,7 +287,7 @@ export class Character {
     if (this.state === 'free') {
       const hs = Math.hypot(this.vel.x, this.vel.z);
       if (!this.grounded && this.vy < -2.5 && !wasGrounded) this.play('Jump', 0.2);
-      else if (this.grounded && !wasGrounded && this.curName === 'Jump') this.play('JumpLand', 0.05, 1.5), this.setState('land');
+      else if (this.grounded && !wasGrounded && this.curName === 'Jump') { this.play('JumpLand', 0.05, 1.5); this.setState('land'); if (this.isPlayer) this.game.audio.land(); }
       else if (this.curName !== 'Jump' || this.grounded) {
         if (hs > 3.0) this.play('Run', 0.2, hs / 3.6);
         else if (hs > 0.35) this.play(this.formal && this.acts.WalkFormal ? 'WalkFormal' : 'Walk', 0.2, hs / 1.3);
@@ -275,7 +299,7 @@ export class Character {
 
     this.updateCombat(dt);
     this.root.rotation.y = this.facing;
-    this.mixer.update(dt); this.relaxArms();
+    this.mixer.update(dt); this.relaxArms(); this.poseHands(dt);
     this.sync();
     this.updateHeld();
   }
@@ -382,6 +406,8 @@ export class Character {
       const D = input.drive, v = this.rideSpeed, grip = Math.min(1, Math.abs(v) / 2.2);
       turn = -D.steer * (scooter ? 1.75 : 2.2) * grip * (D.brake ? 1.5 : 1) * (1 - Math.min(0.35, Math.abs(v) * 0.025)) * Math.sign(v || 1) * dt;
       this.facing += turn;
+      if (D.brake && !this.skidding && Math.abs(v) > 4) this.game.audio.skid();
+      this.skidding = D.brake;
       if (D.brake) this.rideSpeed = Math.sign(v) * Math.max(0, Math.abs(v) - dt * 13);
       else if (D.throttle > 0.05) this.rideSpeed += (v < 0 ? dt * 9 : (vmax * D.throttle - v) * Math.min(1, dt * (scooter ? 1.3 : 1.7)));
       else if (D.throttle < -0.05) this.rideSpeed = v > 0.2 ? Math.max(0, v - dt * 10) : Math.max(-2.2, v - dt * 3.5);
@@ -444,7 +470,7 @@ export class Character {
     this.updateCombat(dt);
     if (this.curName !== 'Drive' && this.curName !== 'Sit') this.play(this.acts.Drive ? 'Drive' : 'Sit', 0.2);
     this.root.rotation.set(0, this.facing, 0);
-    this.mixer.update(dt); this.relaxArms();
+    this.mixer.update(dt); this.relaxArms(); this.poseHands(dt);
     this.sync();
     // sit on the saddle: lift the model and lean it with the vehicle
     const seat = scooter ? 0.36 : 0.42;

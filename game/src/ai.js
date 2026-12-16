@@ -13,7 +13,9 @@ const LINES = {
   talk: ['哈哈哈真的假的', '你很煩欸', '好啦好啦', '我跟你說一件事…', '欸你看他', '放學去吃雞排？', '你作業寫了沒', '上次那個梗笑死',
     '你有看到隔壁班那個嗎', '週末要不要去台中', '你機車考到了沒', '我媽又在念了', '畢業旅行要去哪', '欸借我五十', '笑死', '真的假的啦'],
 };
-export const say = (k) => LINES[k][Math.random() * LINES[k].length | 0];
+let extra = null;
+export const setVoices = (f) => { extra = f; };       // (who, situation) -> lines that exist only as recordings
+export const say = (k, who) => { const x = extra?.(who, k) || [], a = x.length && Math.random() < 0.6 ? x : LINES[k]; return a[Math.random() * a.length | 0]; };
 
 export class Brain {
   constructor(game, ch, temper = 0.5) {
@@ -25,9 +27,9 @@ export class Brain {
     this.special = false; this.inClass = false;
     ch.onHurt = (from, dmg, blocked) => {
       if (from && from !== ch) this.provoke(from, 1);
-      if (!blocked && Math.random() < .5) game.speech(ch, say('hurt'));
+      if (!blocked && Math.random() < .5) game.speech(ch, say('hurt', ch.id));
     };
-    ch.onDown = () => { game.speech(ch, say('down')); this.mode = 'down'; this.target = null; this.anger = 0; };
+    ch.onDown = () => { game.speech(ch, say('down', ch.id)); this.mode = 'down'; this.target = null; this.anger = 0; };
   }
 
   // unit direction toward goal along a nav path (falls back to door routing / straight line)
@@ -79,7 +81,7 @@ export class Brain {
     this.anger += amount * (0.6 + this.temper);
     if (this.target !== who && this.anger > 0.5) {
       this.target = who; this.mode = 'fight'; this.cool = 18;
-      if (Math.random() < .7) this.game.speech(this.ch, say('angry'));
+      if (Math.random() < .7) this.game.speech(this.ch, say('angry', this.ch.id));
     }
   }
 
@@ -197,7 +199,7 @@ export class Brain {
         if (b) { this.bike = b; b.claimed = ch; this.goal = null; this.talking = null; this.t = 40; return; }
       }
       if (ch.state === 'dance') { if (r < .5) ch.setState('free'); }
-      if (ch.state === 'sit') { if (r < .45 && !this.inClass) { ch.standUp(); this.t = 1.2; return; } this.t = 4 + Math.random() * 6; if (r > .8) g.speech(ch, say('idle')); return; }
+      if (ch.state === 'sit') { if (r < .45 && !this.inClass) { ch.standUp(); this.t = 1.2; return; } this.t = 4 + Math.random() * 6; if (r > .8) g.speech(ch, say('idle', ch.id)); return; }
       if (r < 0.25 && !this.outdoor) {
         const seats = g.room.seats.map((st) => st.chair).filter((c) => !c.broken && !c.held && !c.sitter && !c.claimed);
         const near = seats.sort((a, b) => ch.pos.distanceTo(a.group.position) - ch.pos.distanceTo(b.group.position))[Math.random() * 3 | 0];
@@ -206,10 +208,10 @@ export class Brain {
       if (r < 0.5) { this.goal = this.outdoor ? g.campusPoint() : g.randomPoint(); this.t = 6 + Math.random() * 6; this.talking = null; }
       else if (r < 0.7) {
         const mates = g.chars.filter((c) => c !== ch && c.alive && c.pos.distanceTo(ch.pos) < 5);
-        if (mates.length) { this.talking = mates[Math.random() * mates.length | 0]; this.goal = null; this.t = 5 + Math.random() * 5; g.speech(ch, say(Math.random() < .5 ? 'talk' : 'idle')); }
+        if (mates.length) { this.talking = mates[Math.random() * mates.length | 0]; this.goal = null; this.t = 5 + Math.random() * 5; g.speech(ch, say(Math.random() < .5 ? 'talk' : 'idle', ch.id)); }
         else this.t = 2;
       } else if (r < 0.78) { ch.dance(); this.goal = null; this.t = 5; }
-      else { this.goal = null; this.t = 3 + Math.random() * 4; if (Math.random() < .3) g.speech(ch, say('idle')); }
+      else { this.goal = null; this.t = 3 + Math.random() * 4; if (Math.random() < .3) g.speech(ch, say('idle', ch.id)); }
     }
     if (this.seatGoal) {
       const c = this.seatGoal; const cp = c.group.position.clone();
@@ -246,7 +248,7 @@ export class Brain {
     if (ch.state === 'sit') { ch.standUp(); return; }
     this.cool -= dt;
     if (!tg || !tg.alive || this.cool <= 0) {
-      if (tg && !tg.alive) g.speech(ch, say('win'));
+      if (tg && !tg.alive) g.speech(ch, say('win', ch.id));
       this.mode = 'idle'; this.target = null; this.anger = 0; ch.guard(false); this.t = 2; return;
     }
     const d = tg.pos.sub(ch.pos); d.y = 0;

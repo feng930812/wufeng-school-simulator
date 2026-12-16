@@ -13,3 +13,6 @@ game/dist/
 asset-forge/third_party/
 asset-forge/tools/downloads/*
 !asset-forge/tools/downloads/*.py
+
+# Python cache
+__pycache__/

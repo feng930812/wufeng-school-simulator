@@ -8,6 +8,7 @@ cp vendor/three/examples/jsm/loaders/GLTFLoader.js dist/vendor/three/examples/js
 cp vendor/three/examples/jsm/utils/{SkeletonUtils,BufferGeometryUtils}.js dist/vendor/three/examples/jsm/utils/
 cp vendor/rapier/dist/rapier.mjs vendor/rapier/LICENSE dist/vendor/rapier/dist/
 cp assets/chars/roster.json dist/assets/chars/
+python tools/audio_manifest.py && cp -r assets/audio dist/assets/ && rm -f dist/assets/audio/README.md && find dist/assets/audio -name .gitkeep -delete
 for id in $(python -c "import json;print(' '.join(r['id'] for r in json.load(open('assets/chars/roster.json',encoding='utf-8'))))"); do
   mkdir -p dist/assets/chars/$id && cp assets/chars/$id/$id.glb dist/assets/chars/$id/
 done

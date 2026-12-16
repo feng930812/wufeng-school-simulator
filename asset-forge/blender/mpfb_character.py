@@ -27,6 +27,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
 
@@ -70,7 +71,7 @@ DEFAULT = {
     "posture": {"spine_01": 2.0, "spine_02": 2.5, "spine_03": 2.5, "neck_01": 3.0, "head": 2.0,
                 # per-clip weight: running/sitting/crouching are meant to lean, standing is not
                 "weights": {"Idle": 1.0, "Talk": 0.9, "Guard": 0.6, "Punch": 0.5, "Punch2": 0.5,
-                            "Walk": 0.8, "WalkFormal": 0.8, "Run": 0.2, "Sprint": 0.0,
+                            "Walk": 0.8, "WalkFormal": 0.8, "Run": 1.5, "Sprint": 1.2,
                             "Sit": 0.0, "SitDown": 0.0, "SitTalk": 0.0, "StandUp": 0.0,
                             "Crouch": 0.0, "CrouchWalk": 0.0, "Kneel": 0.0, "Roll": 0.0, "Death": 0.0,
                             "Drive": 0.0, "Dance": 0.5},
@@ -113,8 +114,11 @@ def find_asset(fragment, subdir, ext="mhclo"):
 # ---------------------------------------------------------------------------- build
 def build_human(P):
     macros = json.loads(json.dumps(P["macros"]))
-    basemesh = HumanService.create_human(mask_helpers=True, detailed_helpers=False, extra_vertex_groups=True,
+    basemesh = HumanService.create_human(mask_helpers=True, detailed_helpers=True, extra_vertex_groups=True,
                                          feet_on_ground=False, scale=0.1, macro_detail_dict=macros)
+    # detailed_helpers must stay on: it loads the joint-* vertex groups the rig is fitted to. Without them MPFB
+    # silently falls back to the default adult's joint positions, so every joint missed the body and arms
+    # twisted out of the shoulders (checked below).
     # NB feet_on_ground=True moves the basemesh object but not the rig fitted afterwards,
     # leaving every joint ~0.8 m below its mesh (arms fold when posed). Grounded in main().
     basemesh.name = P["name"] + "_body"
@@ -137,6 +141,8 @@ def build_human(P):
             TargetService.load_target(basemesh, path, weight=float(w), name=nm)
     rig = HumanService.add_builtin_rig(basemesh, P.get("rig", "game_engine"), import_weights=True)
     rig.name = P["name"] + "_rig"
+    if "joint-head" not in basemesh.vertex_groups:
+        raise RuntimeError("joint-* vertex groups missing: the rig was not fitted to this body")
     for frag, sub, typ in parts:  # after the rig, so MPFB interpolates skin weights onto each asset
         ext = "proxy" if sub == "proxymeshes" else "mhclo"
         HumanService.add_mhclo_asset(find_asset(frag, sub, ext), basemesh, asset_type=typ, subdiv_levels=0,
@@ -273,7 +279,7 @@ def project_clothes_from_photo(BP, rig, basemesh, suit, meshes, out_dir):
         warp = (model_row, BP["neck_warp"]["neck_row"], BP["neck_warp"]["anchor_row"])
         info["neck_warp"] = [round(x, 1) for x in warp]
     info["suit"] = retexture.project_body_photo(suit, img, M, out_dir, "suit_photo",
-                                                y_clamp=(0, hem - 6), y_clamp_alt=(hem + 8, BP["pants_hem_y"]),
+                                                y_clamp=(0, hem - 6), y_clamp_alt=(hem + 8, BP["pants_hem_y"] - 22),
                                                 split_attr="forge_shirt", min_row=BP.get("photo_min_row"), warp=warp)
     for o in meshes:
         if ObjectService.get_object_type(o) == "Clothes" and "shoe" in o.name:
@@ -320,6 +326,97 @@ def lengthen_shirt(suit, hem_z, start_z=1.05, flare=0.006):
         suit.data.vertices[i].co = inv @ p
     suit.data.update()
     return round(cur - hem_z, 3)
+
+
+def tuck_trousers(suit, basemesh, overlap=0.05, clear=0.018):
+    """Shirt and trousers are separate shells. Two things made the trousers poke through the shirt: the
+    (stretched) hem kept the skin weights of the waist, and the trousers still existed underneath.
+    Give the lower shirt the weights of the body right behind it, stand it off the body a little and delete
+    the hidden trouser faces above the hem."""
+    from mathutils.bvhtree import BVHTree
+    import bmesh
+    me, sw = suit.data, suit.matrix_world
+    inv = sw.inverted()
+    flag = me.attributes["forge_shirt"].data
+    shirt, pants = set(), set()
+    for p in me.polygons:
+        (shirt if flag[p.index].value > 0.5 else pants).update(p.vertices)
+    co = [sw @ v.co for v in me.vertices]
+    cx = sum(co[i].x for i in shirt) / len(shirt)
+    waist = max(co[i].z for i in pants)
+    torso = [i for i in shirt if abs(co[i].x - cx) < 0.25 and co[i].z < waist + 0.1]
+    if not torso:
+        return {}
+    hem = min(co[i].z for i in torso)
+    bw, gi = basemesh.matrix_world, basemesh.vertex_groups["body"].index
+    hands = {g.index for g in basemesh.vertex_groups if re.search(r"arm|hand|thumb|index|middle|ring|pinky", g.name)}
+    ok = [any(g.group == gi and g.weight > 0.5 for g in v.groups) and
+          not any(g.group in hands and g.weight > 0.2 for g in v.groups) for v in basemesh.data.vertices]
+    bv = [bw @ v.co for v in basemesh.data.vertices]
+    polys = [tuple(p.vertices) for p in basemesh.data.polygons if all(ok[i] for i in p.vertices)]
+    bvh = BVHTree.FromPolygons(bv, polys)
+    bones = {g.index: g.name for g in basemesh.vertex_groups
+             if any(g.name in m.object.data.bones for m in basemesh.modifiers if m.type == "ARMATURE" and m.object)}
+    top = max(hem + 0.28, waist)
+    nbr = {i: set() for i in torso}
+    for e in me.edges:
+        a, b = e.vertices
+        if a in nbr and b in nbr:
+            nbr[a].add(b)
+            nbr[b].add(a)
+    goal = {}
+    for i in torso:
+        q, n, f, d = bvh.find_nearest(co[i])
+        if q is None:
+            continue
+        t = max(0.0, min(1.0, (top - co[i].z) / 0.12))          # 0 at the waist .. 1 from 12 cm below
+        ws = [(1 / max((bv[k] - q).length, 1e-4), k) for k in polys[f]]
+        tot = sum(w for w, _ in ws)
+        want = {}
+        for w, k in ws:
+            for g in basemesh.data.vertices[k].groups:
+                if g.group in bones:
+                    want[bones[g.group]] = want.get(bones[g.group], 0) + g.weight * w / tot
+        goal[i] = (t, want)
+        low = max(0.0, min(1.0, (hem + 0.2 - co[i].z) / 0.1))
+        gap = (co[i] - q).dot(n)
+        if low > 0 and gap < clear + 0.012:                     # trousers sit ~1 cm off the skin
+            me.vertices[i].co = inv @ (co[i] + n * (clear + 0.012 - gap) * low)
+    # cloth bridges the legs: without smoothing the hem tears at the left-thigh / right-thigh boundary
+    W = {i: w for i, (_, w) in goal.items()}
+    for _ in range(14):
+        new = {}
+        for i, w in W.items():
+            ns = [W[k] for k in nbr[i] if k in W]
+            acc = {k: v * 0.4 for k, v in w.items()} if ns else dict(w)
+            for o in ns:
+                for k, v in o.items():
+                    acc[k] = acc.get(k, 0) + v * 0.6 / len(ns)
+            new[i] = acc
+        W = new
+    for i, want in W.items():
+        t = goal[i][0]
+        have = {suit.vertex_groups[g.group].name: g.weight for g in me.vertices[i].groups
+                if suit.vertex_groups[g.group].name in rigbones(suit)}
+        for name in set(want) | set(have):
+            vg = suit.vertex_groups.get(name) or suit.vertex_groups.new(name=name)
+            vg.add([i], have.get(name, 0) * (1 - t) + want.get(name, 0) * t, "REPLACE")
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    lay = bm.faces.layers.float.get("forge_shirt")
+    dead = [f for f in bm.faces if f[lay] < 0.5 and all((sw @ v.co).z > hem + overlap for v in f.verts)]
+    bmesh.ops.delete(bm, geom=dead, context="FACES")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return {"hem": round(hem, 3), "shirt_verts": len(torso), "trouser_faces_removed": len(dead)}
+
+
+def rigbones(o):
+    for m in o.modifiers:
+        if m.type == "ARMATURE" and m.object:
+            return m.object.data.bones
+    return {}
 
 
 def image_path_of(obj):
@@ -735,8 +832,13 @@ def retarget(src, tgt, action, mapping, clip_name, height_ratio, tilts=None):
 
 
 def import_ual():
-    before = set(bpy.data.objects)
+    before, acts = set(bpy.data.objects), set(bpy.data.actions)
     bpy.ops.import_scene.gltf(filepath=UAL)
+    # our clips reuse some UAL names ("Roll", "Interact"); Blender then called ours "Roll.001" and the
+    # clean-up after retargeting deleted it, leaving a T-pose clip
+    for a in list(bpy.data.actions):
+        if a not in acts:
+            a.name = "UAL|" + a.name
     new = [o for o in bpy.data.objects if o not in before]
     arm = next(o for o in new if o.type == "ARMATURE")
     if arm.animation_data:
@@ -752,8 +854,8 @@ def import_ual():
 
 
 def ual_action(name):
-    return next((a for a in bpy.data.actions if a.name == name or a.name.startswith(name + "_") or
-                 a.name.split("|")[-1] == name), None)
+    src = [(a.name.split("|")[-1], a) for a in bpy.data.actions if a.name.startswith("UAL|")]
+    return next((a for n, a in src if n == name), None) or next((a for n, a in src if n.startswith(name + "_")), None)
 
 
 # --------------------------------------------------------------------------- glasses
@@ -929,8 +1031,17 @@ def main():
                 if P.get("shirt_hem_z"):
                     retexture.classify_islands(o, 0.0, P["height_m"], U.get("shirt_min_z", 0.5))
                     log("shirt_lengthen", by=lengthen_shirt(o, P["shirt_hem_z"]))
-                tex_info["uniform"] = retexture.recolor_uniform(o, basemesh, U, a.out_dir)
                 BP = P.get("body_photo")
+                if BP and U.get("patch_box"):   # put the painted thigh patch where the photo's patch will land
+                    kp = {k: tuple(v) for k, v in BP["keypoints"].items()}
+                    retexture.pose_to_photo(rig, kp)
+                    Mf, _ = retexture.fit_body(rig, kp, P["height_m"] + BP.get("hair_above_scalp", 0.02))
+                    retexture.reset_pose(rig)
+                    r0, r1 = BP.get("patch_rows", [893, 922])
+                    zz = sorted((r - float(Mf[2, 1])) / float(Mf[1, 1]) / P["height_m"] for r in (r0, r1))
+                    U["patch_box"] = dict(U["patch_box"], z=zz)
+                    log("patch", z=[round(z, 3) for z in zz])
+                tex_info["uniform"] = retexture.recolor_uniform(o, basemesh, U, a.out_dir)
                 if BP:
                     BP = dict(BP, _neck_base=U["neck_base"])
                     tex_info["body_photo"] = project_clothes_from_photo(BP, rig, basemesh, o, meshes, a.out_dir)
@@ -941,6 +1052,7 @@ def main():
                                         back_z=(U["back_collar_z"] - U.get("trim_width", 0.008)) if "back_collar_z" in U else None)
                     meshes.append(c)
                     log("collar", faces=nf)
+                log("tuck", **tuck_trousers(o, basemesh))
                 break
     face = P.get("face")
     if face and (a.face_photo or face.get("photo")):
@@ -949,7 +1061,8 @@ def main():
             basemesh, eyes, a.face_photo or face["photo"], face["landmarks"], a.out_dir,
             skin_sample_px=face.get("skin_boxes"), tint_strength=face.get("tint_strength", 1.0),
             gain=face.get("gain", 1.0), ellipse=face.get("ellipse"), top_cut=face.get("top_cut"),
-            fit_points=face.get("fit_points", ["eye_l", "eye_r", "mouth"]), delight=face.get("delight", 0.0))
+            fit_points=face.get("fit_points", ["eye_l", "eye_r", "mouth"]), delight=face.get("delight", 0.0),
+            tone_match=face.get("tone_match", 0.9))
     log("retexture", **{k: (v if isinstance(v, str) else {kk: vv for kk, vv in v.items() if kk != "landmarks_3d"})
                         for k, v in tex_info.items()})
 

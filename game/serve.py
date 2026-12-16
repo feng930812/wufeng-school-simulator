@@ -13,11 +13,17 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
 
 
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import audio_manifest  # noqa: E402  (lists the recordings in assets/audio for the page)
+
+audio_manifest.build()
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
         ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm",
-        ".glb": "model/gltf-binary", ".webp": "image/webp", ".json": "application/json",
+        ".glb": "model/gltf-binary", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".webp": "image/webp", ".json": "application/json",
     }
 
     def end_headers(self):

@@ -1,7 +1,8 @@
 // GTA-style item carousel for the player: slot 0 is bare hands, then whatever has been picked up.
 // The item in use is the character's normal `held` prop; the others are "stowed" (physics body disabled, hidden).
 // Heavy things (desk-sized, bikes, TV) are carried two-handed and cannot be stowed: switching away puts them down.
-export const ICON = { chair: '🪑', broom: '🧹', pan: '🧹', racket: '🏸', ball: '🏀', books: '📚', bag: '🎒', bottle: '🍼', drink: '🥤', cone: '🚧', trash: '🗑️', tv: '📺', table: '🪵', bike: '🚲', pencil: '✏️' };
+import { keyName } from './settings.js';
+export const ICON = { chair: '🪑', broom: '🧹', pan: '🧹', racket: '🏸', ball: '🏀', books: '📚', bag: '🎒', bottle: '🍼', drink: '🥤', food: '🍱', cone: '🚧', trash: '🗑️', tv: '📺', table: '🪵', bike: '🚲', pencil: '✏️' };
 const MAX = 7, MAX_MASS = 5;
 
 export class Inventory {
@@ -40,7 +41,7 @@ export class Inventory {
   pick(prop) {
     this.sync(); const ch = this.ch;
     if (ch.state !== 'free') return false;
-    if (this.items.filter((p) => p !== ch.held || this.canStow(p)).length >= MAX) { this.game.feed('背包滿了（按 G 丟掉手上的東西）'); return false; }
+    if (this.items.filter((p) => p !== ch.held || this.canStow(p)).length >= MAX) { this.game.feed(`背包滿了（按 ${keyName('drop')} 放下手上的東西）`); return false; }
     this.stow(); ch.pick(prop);
     if (ch.held !== prop) return false;
     this.items.push(prop); this.sync(); return true;
@@ -54,7 +55,7 @@ export class Inventory {
     this.sync();
     const cur = this.cur, sig = cur + '|' + this.items.map((p) => p.name + p.kind).join(',') + (this.wheel ? 'w' + this.wheel.sel : '');
     if (sig === this.sig) return; this.sig = sig;
-    const cell = (i) => (i < 0 ? ['✊', '空手'] : [ICON[this.items[i].kind] || '📦', this.items[i].name]);
+    const cell = (i) => (i < 0 ? ['✊', '空手'] : [this.items[i].icon || ICON[this.items[i].kind] || '📦', this.items[i].name]);
     this.bar.innerHTML = [...Array(this.items.length + 1).keys()].map((k) => { const [ic, nm] = cell(k - 1); return `<div data-i="${k - 1}" class="${k - 1 === cur ? 'on' : ''}"><i>${k + 1}</i>${ic}<span>${nm}</span></div>`; }).join('');
     this.el.style.display = this.wheel ? 'block' : 'none';
     if (this.wheel) {

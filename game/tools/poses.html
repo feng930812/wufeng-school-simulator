@@ -1,0 +1,30 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#445;color:#fff;font:13px sans-serif}canvas{display:block}.l{position:absolute;text-shadow:0 0 3px #000}</style>
+<!-- Pose contact sheet (dev only): tools/poses.html?who=azhe,boyu&clips=Idle,Walk:0.3&yaw=0.5  one column per clip[:time fraction], one row per character -->
+<script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const who = q.get('who').split(','), clips = q.get('clips').split(','), yaw = +(q.get('yaw') || 0.5);
+const zoom = +(q.get('zoom') || 1), cy = +(q.get('cy') || 0.95);
+const base = q.get('base') || '../assets/chars/';
+const W = innerWidth, H = innerHeight, cw = W / clips.length, chh = H / who.length;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setScissorTest(true); document.body.append(r.domElement);
+window.poses = {};
+const G = await Promise.all(who.map((w) => new GLTFLoader().loadAsync(`${base}${w}/${w}.glb`)));
+G.forEach((g, i) => {
+  const s = new THREE.Scene(); s.background = new THREE.Color(0x667080); s.add(new THREE.HemisphereLight(0xffffff, 0x888888, 2)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(2, 4, 3); s.add(d);
+  s.add(g.scene); g.scene.traverse((o) => { o.frustumCulled = false; if (/^Icosphere/.test(o.name)) o.visible = false; });
+  const mx = new THREE.AnimationMixer(g.scene);
+  const h = chh / cw, hh = 1.05 / zoom, cam = new THREE.OrthographicCamera(-hh / h, hh / h, hh, -hh, 0.1, 20);
+  cam.position.set(Math.sin(yaw) * 5, cy, Math.cos(yaw) * 5); cam.lookAt(0, cy, 0);
+  clips.forEach((c, j) => {
+    const [n, t = 0.5] = c.split(':'), cl = g.animations.find((a) => a.name === n);
+    mx.stopAllAction(); if (cl) { const a = mx.clipAction(cl); a.play(); mx.setTime(cl.duration * +t); } g.scene.updateMatrixWorld(true);
+    r.setViewport(j * cw, H - (i + 1) * chh, cw, chh); r.setScissor(j * cw, H - (i + 1) * chh, cw, chh); r.render(s, cam);
+    const l = document.createElement('div'); l.className = 'l'; l.style.cssText = `left:${j * cw + 4}px;top:${i * chh + 2}px`; l.textContent = who[i] + ' ' + c; document.body.append(l);
+  });
+  (window.G ||= []).push(g);
+});
+document.body.dataset.stage = 'ready';
+</script>

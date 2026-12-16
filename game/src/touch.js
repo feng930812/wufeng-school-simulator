@@ -11,21 +11,18 @@ export function setupTouch({ onLook, actions }) {
   #tc button { width: 58px; height: 58px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(20,24,32,.55); color: #fff; font: 700 15px "Microsoft JhengHei", sans-serif; touch-action: none; }
   #tc button.big { background: rgba(255,120,60,.75); }
   #tc button.on { background: rgba(80,160,255,.7); }
-  body.touch #help { display: none; }
-  body.touch #clock { top: 8px !important; left: auto !important; right: 190px; transform: none !important; font-size: 12px !important; padding: 4px 10px !important; min-width: 0 !important; }
+  body.touch #clock { top: 34px !important; font-size: 12px !important; padding: 3px 10px !important; min-width: 0 !important; }
   body.touch #clock div { font-size: 10px !important; }
-  body.touch #hud > canvas { right: auto !important; left: 50% !important; bottom: auto !important; top: 64px !important; transform: translateX(-50%); display: none; }
-  body.touch #score { font-size: 11px; padding: 4px 8px; left: 8px; top: 8px; }
-  body.touch #mission { font-size: 11px; padding: 4px 8px; left: 8px; top: 38px; max-width: 220px; }
-  body.touch #status { left: 50%; transform: translateX(-50%); top: 8px; bottom: auto; width: 200px; padding: 4px 10px; }
-  body.touch #status .name { font-size: 11px; margin-bottom: 2px; }
-  body.touch #status .bar { height: 8px; }
-  body.touch #held { font-size: 11px; margin-top: 2px; min-height: 0; }
-  body.touch #stars { top: 6px; right: 10px; font-size: 18px; }
+  body.touch #status { left: 50%; transform: translateX(-50%); top: 8px; bottom: auto; width: 190px; }
+  body.touch #radar { display: none !important; }
+  body.touch #top { right: 10px; top: 6px; } body.touch #stars { font-size: 17px; } body.touch #cash { font-size: 19px; } body.touch #cash .plus, body.touch #cash .minus { font-size: 14px; }
+  body.touch #mission { font-size: 11px; margin-top: 2px; line-height: 1.45; } body.touch #mission i { font-size: 10px; } body.touch #mission div:nth-of-type(n+3) { display: none; }
+  body.touch #shop { left: 58px; top: 6px; width: 250px; font-size: 13px; z-index: 5; } body.touch #shop h2 { font-size: 17px; padding: 5px 12px; } body.touch #shop .it { padding: 6px 12px; } body.touch #shop .note { padding: 5px 12px; font-size: 12px; } body.touch #shop .sub { padding: 2px 12px; font-size: 11px; }
+  body.touch #passed b { font-size: 26px; } body.touch #passed span { font-size: 13px; }
   body.touch #slots { bottom: 6px; } body.touch #slots div { width: 40px; height: 40px; font-size: 18px; line-height: 38px; } body.touch #slots span, body.touch #slots i { display: none; }
-  body.touch #match { left: 8px; top: 114px; font-size: 12px; padding: 2px 10px; }
-  body.touch #prompt { bottom: 54px; font-size: 13px; padding: 4px 10px; }
-  body.touch #feed { top: 50px; font-size: 13px; }
+  body.touch #match { left: 58px; top: 10px; font-size: 12px; padding: 2px 10px; }
+  body.touch #prompt { left: 50%; top: auto; transform: translateX(-50%); bottom: 54px; max-width: 46vw; font-size: 13px; padding: 4px 10px; }
+  body.touch #feed { left: 8px; bottom: auto; top: 52px; max-width: 220px; font-size: 12px; flex-direction: column; }
   body.touch #big { font-size: 30px; }
   body.touch .tag { font-size: 10px; }
   #rot { position: fixed; inset: 0; z-index: 9; display: none; place-items: center; background: #111; color: #fff; font: 20px "Microsoft JhengHei", sans-serif; text-align: center; }

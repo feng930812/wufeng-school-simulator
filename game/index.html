@@ -9,18 +9,29 @@
   canvas { display: block; }
   #hud { position: fixed; inset: 0; pointer-events: none; }
   .panel { background: rgba(10, 14, 20, .62); border-radius: 10px; padding: 8px 12px; backdrop-filter: blur(4px); }
-  #status { position: absolute; left: 16px; bottom: 16px; width: 300px; }
-  #status .name { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+  /* GTA V layout: radar + health / stamina strips bottom left, cash and stars top right, key hints top left, notices above the radar */
+  #status { position: absolute; left: 22px; bottom: 20px; width: 236px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+  #status #radar { display: block; width: 100% !important; height: auto !important; opacity: .93; }
+  #status .strips { display: flex; gap: 4px; background: rgba(0,0,0,.6); padding: 4px 4px 5px; }
+  #status .strips .bar { flex: 1; height: 8px; border-radius: 0; background: rgba(90,140,90,.35); } #status .strips .stamina { background: rgba(80,130,170,.35); }
+  #status #hp > i { background: #67b35f; } #status #st > i { background: #5aa7d6; } #status #st.boost > i { background: #f0c832; }
+  #status #hp.lowhp { animation: low .5s infinite alternate; } @keyframes low { to { background: rgba(220,40,40,.8); } }
   .bar { height: 12px; background: rgba(255,255,255,.15); border-radius: 6px; overflow: hidden; }
   .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #ff4d4d, #ffb84d); width: 100%; transition: width .15s; }
   .bar.stamina > i { background: linear-gradient(90deg, #3fb6ff, #7cf0ff); }
-  #status .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; font-size: 12px; opacity: .9; }
-  #status .row .bar { flex: 1; height: 7px; }
-  #held { margin-top: 6px; font-size: 13px; color: #ffd36b; min-height: 18px; }
-  #prompt { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font-size: 16px; display: none; }
-  #prompt b { color: #ffd36b; }
-  #help { position: absolute; right: 16px; top: 16px; font-size: 12.5px; line-height: 1.75; }
-  #help b { color: #ffd36b; display: inline-block; margin-right: 6px; }
+  #prompt { position: absolute; left: 22px; top: 20px; max-width: min(420px, 42vw); font-size: 16px; line-height: 1.75; display: none; background: rgba(0,0,0,.72); padding: 8px 14px; }
+  #prompt b, #shop .foot b { display: inline-block; min-width: 12px; text-align: center; color: #111; background: #e9e9e9; border-radius: 4px; padding: 0 7px; line-height: 1.45; margin: 0 2px; box-shadow: 0 2px 0 #999; }
+  #top { position: absolute; right: 24px; top: 16px; text-align: right; text-shadow: 0 0 3px #000, 0 2px 4px #000; }
+  #stars { font-size: 27px; color: #fff; letter-spacing: 3px; line-height: 1; opacity: 0; transition: opacity .6s; } #stars.on { opacity: 1; }
+  #cash { position: relative; font: 800 30px/1.25 "Bahnschrift", "Arial Narrow", "Microsoft JhengHei", sans-serif; letter-spacing: 1px; color: #a9e0a0; font-variant-numeric: tabular-nums; }
+  #cash .plus, #cash .minus { font-size: 20px; line-height: 1.15; animation: fade 2.2s forwards; } #cash .plus { color: #7fd873; } #cash .minus { color: #e8655a; }
+  #shop { position: absolute; left: 22px; top: 20px; width: 310px; display: none; z-index: 4; pointer-events: auto; font-size: 16px; }
+  #shop h2 { margin: 0; padding: 20px 16px; font-size: 32px; letter-spacing: 6px; background: linear-gradient(120deg, #1d6b3a, #38a05c); } #shop .sub { display: flex; justify-content: space-between; background: #000; padding: 6px 12px; font-size: 14px; color: #9fd9b4; }
+  #shop .it { display: flex; justify-content: space-between; padding: 7px 12px; background: rgba(0,0,0,.7); cursor: pointer; } #shop .it.on { background: #f2f2f2; color: #111; } #shop .it.no b { color: #e8655a; }
+  #shop .note { margin-top: 3px; padding: 9px 12px; background: rgba(0,0,0,.75); border-top: 2px solid #000; font-size: 14px; } #shop .foot { padding: 5px 12px; background: rgba(0,0,0,.6); font-size: 12px; opacity: .85; }
+  #passed { position: absolute; left: 0; right: 0; top: 24%; text-align: center; padding: 14px 0 16px; background: linear-gradient(90deg, transparent, rgba(0,0,0,.75) 25%, rgba(0,0,0,.75) 75%, transparent); opacity: 0; } #passed.on { animation: pass 3.2s; }
+  #passed b { display: block; font-size: 44px; letter-spacing: 8px; color: #f0c832; text-shadow: 0 3px 10px #000; } #passed span { font-size: 17px; } #passed em { font-style: normal; color: #7fd873; font-weight: 700; }
+  @keyframes pass { 0% { opacity: 0; transform: scaleY(.2) } 9% { opacity: 1; transform: none } 85% { opacity: 1 } 100% { opacity: 0 } }
   #slots { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 6px; }
   #slots div { position: relative; width: 58px; height: 58px; border-radius: 10px; background: rgba(10,14,20,.55); border: 2px solid rgba(255,255,255,.15); text-align: center; font-size: 25px; line-height: 38px; }
   #slots div.on { border-color: #ffd36b; background: rgba(90,70,20,.7); }
@@ -34,13 +45,10 @@
   #bigmap canvas { border-radius: 10px; box-shadow: 0 4px 30px #000; }
   #match { position: absolute; left: calc(50% + 105px); top: 14px; display: none; font-size: 16px; white-space: nowrap; }
   #match b { color: #ffd36b; font-size: 20px; margin: 0 6px; }
-  #score { position: absolute; left: 16px; top: 16px; font-size: 14px; line-height: 1.6; }
-  #mission { position: absolute; left: 16px; top: 62px; font-size: 14px; max-width: 360px; }
-  #mission b { color: #ffd36b; }
-  #feed { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); text-align: center; font-size: 16px; text-shadow: 0 2px 6px #000; }
-  #feed div { animation: fade 3.2s forwards; }
+  #mission { margin-top: 10px; font-size: 14px; line-height: 1.65; } #mission i { font-style: normal; font-size: 12px; opacity: .75; } #mission div { color: #f4d35e; }
+  #feed { position: absolute; left: 22px; bottom: 218px; max-width: 340px; display: flex; flex-direction: column-reverse; gap: 4px; align-items: flex-start; font-size: 15px; }
+  #feed div { background: rgba(0,0,0,.68); padding: 6px 12px; animation: fade 3.2s forwards; }
   @keyframes fade { 0%, 75% { opacity: 1 } 100% { opacity: 0 } }
-  #stars { position: absolute; right: 16px; top: 232px; font-size: 26px; color: #ffcc33; text-shadow: 0 2px 6px #000; letter-spacing: 2px; }
   #who { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0 4px; }
   #menu #who button { font: inherit; font-size: 14px; padding: 4px 12px; margin: 0; box-shadow: none; min-width: 0; border-radius: 16px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; cursor: pointer; }
   #menu #who button.on { background: #ff9a3d; border-color: #ff9a3d; color: #222; font-weight: 700; }
@@ -73,37 +81,22 @@
 </head>
 <body>
 <div id="hud">
-  <div id="score" class="panel"></div>
-  <div id="mission" class="panel"></div>
+  <div id="top">
+    <div id="stars" title="麻煩值"></div>
+    <div id="cash"><span></span></div>
+    <div id="mission"></div>
+  </div>
   <div id="feed"></div>
-  <div id="stars" title="麻煩值"></div>
-  <div id="status" class="panel">
-    <div class="name" id="pname">主角</div>
-    <div class="bar" id="hp"><i></i></div>
-    <div class="row">體力 <div class="bar stamina" id="st"><i></i></div></div>
-    <div id="held"></div>
-  </div>
-  <div id="prompt" class="panel"></div>
-  <div id="help" class="panel">
-    <div><b>WASD</b>移動　<b>Shift</b>跑　<b>空白</b>跳</div>
-    <div><b>左鍵</b>攻擊　<b>右鍵</b>防禦（空手）</div>
-    <div><b>右鍵＋左鍵</b>瞄準、丟出手上的道具</div>
-    <div><b>E</b>撿道具 / 互動　<b>G</b>放下</div>
-    <div><b>滾輪</b><b>1～8</b>切換道具　<b>Tab</b>道具輪盤</div>
-    <div><b>F</b>上車 / 下車（腳踏車、機車）</div>
-    <div><b>騎車</b>W/S 油門煞車　A/D 轉彎　空白手煞車</div>
-    <div><b>Q</b>翻滾　<b>X</b>坐下　<b>T</b>聊天　<b>B</b>跳舞</div>
-    <div><b>M</b>大地圖　<b>V</b>鏡頭　<b>C</b>看後面</div>
-    <div><b>J</b>成績單　<b>P</b>拍照　<b>H</b>隱藏說明</div>
-    <div style="margin-top:4px;opacity:.8">★ 麻煩值 ≥ 2 顆星，教官會來抓你</div>
-  </div>
+  <div id="passed"></div>
+  <div id="status"><div class="strips"><div class="bar" id="hp"><i></i></div><div class="bar stamina" id="st"><i></i></div></div></div>
+  <div id="prompt"></div>
   <div id="match" class="panel"></div>
   <div id="cross"></div>
   <div id="big"></div>
 </div>
 <div id="menu"><div class="box">
   <h1>霧峰農工<span>模擬器</span></h1>
-  <p>高三某班的一天。上課鐘響要坐好，下課就是你的天下。<br>教室裡的桌椅、講桌、電視、窗戶都能砸；按 F 騎腳踏車、機車逛整個校園，到活動中心打羽球。<br>打贏同學、惹毛教官、翹出校門，或乖乖當個好學生。</p>
+  <p>高三某班的一天。上課鐘響要坐好，下課就是你的天下。<br>教室裡的桌椅、講桌、電視、窗戶都能砸；按 F 騎腳踏車、機車逛整個校園，到活動中心打羽球。<br>打贏同學、惹毛教官、翹出校門，或乖乖當個好學生。按 <b>Esc</b> 可以看地圖、任務，調整按鍵和音量。</p>
   <div style="font-size:13px;opacity:.75;margin-top:6px">選擇你要玩的人</div>
   <div id="who"></div>
   <button id="start" disabled>載入中…</button>

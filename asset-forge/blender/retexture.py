@@ -431,8 +431,43 @@ def delight_photo(arr, lm_px, strength):
     return lin_to_srgb(np.clip(out, 0, 1))
 
 
+def match_tone(arr, lm_px, ellipse, target_lin, strength):
+    """Make the photo's skin match the body's skin tone, so the pasted features do not read as a red/purple patch.
+    Brightness: evened out gently around one overall gain (dark, noisy areas must not be blown up into blotches).
+    Colour: rebuilt from the body's skin hue; of the photo only a small, smooth difference survives (redder lips)."""
+    lin = srgb_to_lin(arr)
+    W3 = np.array([0.2126, 0.7152, 0.0722])
+    lum = lin @ W3
+    cx, cy, rx, ry = ellipse
+    ys, xs = np.ogrid[:arr.shape[0], :arr.shape[1]]
+    inside = ((xs - cx) / rx) ** 2 + ((ys - cy) / ry) ** 2 < 1
+    rg = lin[..., 0] / np.maximum(lin[..., 1], 1e-4)
+    # hair, brows, nostrils and lips do not vote
+    skin = inside & (lum > 0.4 * np.median(lum[inside])) & (rg < 1.35 * np.median(rg[inside]))
+    iod = np.linalg.norm(np.array(lm_px["eye_l"], float) - np.array(lm_px["eye_r"], float))
+    r = max(3, int(iod * 0.3))
+    blur = lambda a: _box_blur(_box_blur(a, r), r)
+    mean = lum[skin].mean()
+    low = (blur(lum * skin) + mean * 0.05) / (blur(skin.astype(float)) + 0.05)
+    t = np.asarray(target_lin, float)
+    tl = t @ W3
+    g0 = tl / mean
+    L = lum * g0 * np.clip(mean / np.maximum(low, 1e-4), 0.75, 1.35) ** strength
+    L *= tl / np.percentile(L[skin], 62)                                      # open cheek skin = body skin
+    L = np.where(L < tl, tl * (np.maximum(L, 0) / tl) ** 0.8, tl + (L - tl) * 0.5)   # soften shadows and flash shine
+    if iod < 90:                                                              # small photo crops are noisy
+        L = 0.4 * L + 0.6 * _box_blur(L, 1)
+    n = max(1, int(iod * 0.03))
+    c = lin / np.maximum(lum, 1e-4)[..., None]
+    c = np.stack([_box_blur(c[..., k], n) for k in range(3)], 2)
+    rel = np.clip(c / np.median(c[skin], 0), 0.6, 1.6) ** (1 - 0.65 * strength)
+    hue = t / tl * rel
+    hue /= (hue @ W3)[..., None]
+    return lin_to_srgb(np.clip(L[..., None] * hue, 0, 1))
+
+
 def project_face(basemesh, eyes_obj, photo_path, lm_px, out_dir, *, ellipse=None, skin_sample_px=None,
-                 tint_strength=1.0, gain=1.0, top_cut=None, fit_points=("eye_l", "eye_r", "mouth"), delight=0.0):
+                 tint_strength=1.0, gain=1.0, top_cut=None, fit_points=("eye_l", "eye_r", "mouth"), delight=0.0, tone_match=0.0):
     """lm_px: dict eye_l/eye_r/nose/mouth -> (x, y) pixel in the photo. eye_l = the
     character's left eye = right side of an un-mirrored frontal photo.
     ellipse: (cx, cy, rx, ry) in photo px for the blend mask (default from landmarks).
@@ -487,15 +522,28 @@ def project_face(basemesh, eyes_obj, photo_path, lm_px, out_dir, *, ellipse=None
             for li in poly.loop_indices:
                 co = mw @ me.vertices[me.loops[li].vertex_index].co
                 q = np.array([co.x, co.z, 1.0]) @ M
-                if any(x0 <= q[0] <= x1 and y0 <= q[1] <= y1 for x0, y0, x1, y1 in boxes) and co.y < L3["nose"][1] + 0.08:
+                if poly.normal.y < -0.2 and any(x0 <= q[0] <= x1 and y0 <= q[1] <= y1 for x0, y0, x1, y1 in boxes) and co.y < L3["nose"][1] + 0.08:
                     uu, vv = uvl[li].uv
-                    samples.append(bpx[min(bh - 1, int(vv * bh)), min(bw - 1, int(uu * bw)), :3])
-        base_lin = srgb_to_lin(np.median(np.array(samples), 0) * 255) if samples else ph_lin
+                    samples.append((co.y, *bpx[min(bh - 1, int(vv * bh)), min(bw - 1, int(uu * bw)), :3]))
+        # the boxes also cover the inside of the mouth behind the cheek (red): keep the outermost layer only
+        samples = np.array(samples).reshape(-1, 4)
+        if len(samples):
+            samples = samples[samples[:, 0] < np.percentile(samples[:, 0], 2) + 0.02][:, 1:]
+        base_lin = srgb_to_lin(np.median(samples, 0) * 255) if len(samples) else ph_lin
+        print("FACE base skin", (np.median(samples, 0) * 255).round() if len(samples) else None, "n", len(samples))
         ratio = ph_lin / np.maximum(base_lin, 1e-4)
         ratio = 1 + (ratio - 1) * tint_strength
     else:
         ratio = np.ones(3)
         samples = []
+
+    if tone_match and len(samples):
+        arr = match_tone(arr, lm_px, ellipse, base_lin * ratio / gain, tone_match)
+        flat = np.concatenate([arr[::-1] / 255.0, np.ones(arr.shape[:2] + (1,), np.float32)], 2)
+        pimg = bpy.data.images.new("face_tone", W, Hh)
+        pimg.colorspace_settings.name = "sRGB"
+        pimg.pixels.foreach_set(flat.astype(np.float32).ravel())
+        pimg.pack()
 
     def build(nodes, links):
         n = N(nodes, links)

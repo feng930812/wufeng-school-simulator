@@ -245,14 +245,8 @@ export function buildClassroom(scene, phys) {
 
   // brooms + a mop leaning in the back corner (掃具): long reach, light, satisfying to swing
   {
-    const handle = std(0x3a78c2), bristle = std(0xd9c26a), mopM = std(0xe8e4da), pan = std(0x2f8a4e);
-    const mk = (head, x, z, name, dmg) => {
-      const g = new THREE.Group();
-      g.add(box(0.035, 1.2, 0.035, handle, 0, 0.25, 0));            // grip at the origin, far end up
-      g.add(head);
-      g.position.set(x, 0.95, z); g.rotation.x = Math.PI;              // stored brush-down
-      return phys.addProp(g, { mass: 0.9, kind: 'broom', name, pickable: true, damage: dmg });
-    };
+    const bristle = std(0xd9c26a), mopM = std(0xe8e4da), pan = std(0x2f8a4e);
+    const mk = (head, x, z, name, dmg) => makeBroom(phys, new THREE.Vector3(x, 0.95, z), head, name, dmg);
     mk(box(0.32, 0.2, 0.06, bristle, 0, 0.93, 0), -hw + 0.25, hd - 0.2, '掃把', 16);
     mk(box(0.32, 0.2, 0.06, bristle, 0, 0.93, 0), -hw + 0.6, hd - 0.2, '掃把', 16);
     mk(box(0.3, 0.16, 0.16, mopM, 0, 0.92, 0), -hw + 0.95, hd - 0.2, '拖把', 18);
@@ -378,12 +372,20 @@ function buildOutside(scene, phys, mats, info) {
   // the campus outside (gate, palm avenue, 向陽樓 shell, 勵志樓) lives in campus.js
   buildCampus(scene, phys, mats, info);
   // basketball stuff to knock around
-  for (let i = 0; i < 5; i++) {
-    const g = new THREE.Group();
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), std(0xe0702a)); m.position.y = 0.12; m.userData.half = new THREE.Vector3(0.1, 0.1, 0.1); g.add(m);
-    g.position.set(90 + (i % 2) * 8 + i * 0.3, 0.05, [-44.7, -44, -34, -33.4, -24][i]);
-    const ball = phys.addProp(g, { mass: 0.6, kind: 'ball', name: '籃球', pickable: true, damage: 6 });
-    ball.body.setLinearDamping(0.01); ball.body.setAngularDamping(0.2);
-    for (const pt of ball.parts) pt.col.setRestitution(0.75);
-  }
+  for (let i = 0; i < 5; i++) makeBall(phys, new THREE.Vector3(90 + (i % 2) * 8 + i * 0.3, 0.05, [-44.7, -44, -34, -33.4, -24][i]));
+}
+export function makeBroom(phys, pos, head = box(0.32, 0.2, 0.06, std(0xd9c26a), 0, 0.93, 0), name = '掃把', damage = 16) {
+  const g = new THREE.Group();
+  g.add(box(0.035, 1.2, 0.035, std(0x3a78c2), 0, 0.25, 0));        // grip at the origin, far end up
+  g.add(head); g.position.copy(pos); g.rotation.x = Math.PI;         // stored brush-down
+  return phys.addProp(g, { mass: 0.9, kind: 'broom', name, pickable: true, damage });
+}
+export function makeBall(phys, pos) {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), std(0xe0702a)); m.position.y = 0.12; m.userData.half = new THREE.Vector3(0.1, 0.1, 0.1); g.add(m);
+  g.position.copy(pos);
+  const ball = phys.addProp(g, { mass: 0.6, kind: 'ball', name: '籃球', pickable: true, damage: 6 });
+  ball.body.setLinearDamping(0.01); ball.body.setAngularDamping(0.2);
+  for (const pt of ball.parts) pt.col.setRestitution(0.75);
+  return ball;
 }
