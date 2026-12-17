@@ -10,7 +10,10 @@ import { Trouble } from './trouble.js';
 import { embroider } from './uniform.js';
 import { inQF, QF } from './qingfeng.js';
 import { Toilet } from './toilet.js';
-import { Stats, STATS } from './stats.js';
+import { Stats } from './stats.js';
+import { Affection } from './affection.js';
+import { Elevator } from './elevator.js';
+import { Club, GangBrain, GANG, WheelBrain, makeWheelchair, tattoo, crop } from './neighbours.js';
 import { Night } from './night.js';
 import { FACULTY, teachersOn } from './timetable.js';
 import { floors, inXY, on4F, inOurRoom, floorName } from './xiangyang.js';
@@ -189,6 +192,10 @@ const MISSIONS = [
   { t: '撿兩樣道具並切換', $: 50, ok: () => S().swapped },
   { t: '到活動中心打一場羽球', $: 100, ok: () => (S().badminton || 0) >= 1 },
   { t: '羽球贏一場（志明、賴品橫或許武熊）', $: 200, ok: () => (S().badmintonWins || 0) >= 1 },
+  { t: '送吃的給同學（拿著食物按聊天鍵）', $: 50, ok: () => (S().gifts || 0) >= 1 },
+  { t: '跟一個人成為好朋友（好感度 60）', $: 200, ok: () => (S().friends || 0) >= 1 },
+  { t: '從食加三的大福手上拿到電梯卡', $: 200, ok: () => S().card || game.love?.card },
+  { t: '把電子三乙的 8+9 打趴，或是嚇跑他們', $: 250, ok: () => S().gangBack || game.club?.list.some((b) => b.ch.state === 'down' && b.ch.lastAttacker?.isPlayer) },
   { t: '考試及格（60 分以上）', $: 150, ok: () => (S().best || 0) >= 60 },
   { t: '考試拿到 90 分', $: 500, ok: () => (S().best || 0) >= 90 },
   { t: '任一項能力達到 30', $: 200, ok: () => Object.values(game.stats?.v || {}).some((v) => v >= 30) },
@@ -292,7 +299,7 @@ game.resolveAttack = (att) => {
     if (c.takeHit(dmg * (att.isPlayer ? game.stats.damage : 0.8) * (att.power || 1), d, att, !!held || (att.power || 1) > 1)) {
       any = true;
       if (att.isPlayer && att.held?.kind === 'broom') game.score.broom = true;
-      if (att.isPlayer) { game.stats.gain('fight', 0.12); game.score.dmg += dmg; game.addHeat(c.alive ? 4 : 15); }
+      if (att.isPlayer) { game.stats.gain('fight', 0.12); if (c.gang) game.heat = Math.max(0, game.heat - (c.alive ? 4 : 10)); else game.love.hit(c.id); game.score.dmg += dmg; game.addHeat(c.alive ? 4 : 15); }
       if (!c.alive && att.isPlayer) { game.loot(c); game.score.ko++; feed(`你把 <b>${c.name}</b> 打趴了！`); game.audio.ko(); }
       if (!c.alive && c.isPlayer) playerDown(att);
       // bystanders who see their friend hit may join in
@@ -324,10 +331,10 @@ let downFrom = null;
 function playerDown(by) {
   if (downFrom) return; downFrom = by;
   game.score.downs++;
-  const byTeacher = by && by.id === 'jiaoguan';
+  const byTeacher = by && by.id === 'jiaoguan', byGang = !!by?.gang;
   $('big').textContent = byTeacher ? '被教官抓去學務處了' : '你被打趴了'; $('big').style.display = 'grid';
   game.shop.toggle(false);
-  const lost = game.money.fine(byTeacher ? 150 : 40);
+  const lost = game.money.fine(byTeacher ? 150 : byGang ? Math.max(60, Math.min(300, Math.round(game.money.have * 0.35))) : 40); if (byGang) { game.club.won(by); $('big').textContent = lost ? `被 8+9 打趴，搶走 $${lost}` : '被 8+9 打趴了'; game.score.robbed = (game.score.robbed || 0) + lost; }
   if (byTeacher) {
     game.heat = 0; game.wasWanted = false; game.score.caught = (game.score.caught || 0) + 1;
     const S = game.score, n = S.caught;
@@ -336,7 +343,7 @@ function playerDown(by) {
     S.record = [...(S.record || []), `${pen}：${why}`];
     $('big').innerHTML = `<div style="text-align:center;line-height:1.3">被教官抓去學務處了<div style="font-size:22px;color:#fff;font-weight:600;margin-top:14px;background:rgba(0,0,0,.55);padding:12px 20px;border-radius:12px">📄 霧峰農工學生獎懲通知<br><span style="color:#ffb05c">${why}</span>　記 <b style="color:#ff6b5b">${pen}</b>${lost ? `　罰款 <b style="color:#ff6b5b">$${lost}</b>` : ''}${n >= 4 ? '<br><span style="font-size:16px;opacity:.8">再犯就請家長來學校了</span>' : ''}</div></div>`;
   }
-  else if (lost) feed(`🏥 保健室醫藥費 $${lost}`);
+  else if (lost && !byGang) feed(`🏥 保健室醫藥費 $${lost}`);
   { const w = say('win', by.id); feed(`<b>${by.name}</b>：${w}`); game.audio.voice(by.id, w); }
   setTimeout(() => {
     $('big').style.display = 'none';
@@ -367,7 +374,7 @@ function thrownHits() {
       const dir = new THREE.Vector3(v.x, 0, v.z).normalize();
       const dmg = Math.min(35, prop.damage * (0.6 + sp / 14));
       if (c.takeHit(dmg, dir, prop.thrower, true)) {
-        if (prop.thrower?.isPlayer) { game.score.throwHits++; game.score.dmg += dmg; game.addHeat(c.alive ? 6 : 15); if (!c.alive) { game.loot(c); game.score.ko++; feed(`你用<b>${prop.name}</b>把 <b>${c.name}</b> 砸趴了！`); game.audio.ko(); } }
+        if (prop.thrower?.isPlayer) { if (!c.gang) game.love.hit(c.id); game.score.throwHits++; game.score.dmg += dmg; game.addHeat(c.alive ? 6 : 15); if (!c.alive) { game.loot(c); game.score.ko++; feed(`你用<b>${prop.name}</b>把 <b>${c.name}</b> 砸趴了！`); game.audio.ko(); } }
         if (!c.alive && c.isPlayer) playerDown(prop.thrower || c);
         prop.body.setLinvel({ x: v.x * -0.2, y: 1, z: v.z * -0.2 }, true);
         prop.thrown = 0;
@@ -562,7 +569,7 @@ function drink(ch) {
   else game.speech(ch, '咕嚕咕嚕');
   return true;
 }
-game.toilet = new Toilet(game); game.stats = new Stats(game); game.drink = drink; game.spawnDrink = spawnDrink;
+game.toilet = new Toilet(game); game.stats = new Stats(game); game.love = new Affection(game); game.lift = new Elevator(game); game.club = new Club(game); game.drink = drink; game.spawnDrink = spawnDrink;
 function nearVending(pos) {
   for (const pr of game.phys.props.values()) if (pos.y < 1 && pos.y > -1 && pr.kind === 'vending' && !pr.broken && pr.vendFront && Math.hypot(pr.vendFront.x - pos.x, pr.vendFront.z - pos.z) < 1.3) return pr;
   return null;
@@ -577,7 +584,7 @@ function give(it) {
   if (it.id === 'broom') pr = makeBroom(game.phys, at); else if (it.id === 'ball') pr = makeBall(game.phys, at); else if (it.id === 'racket') pr = makeRacket(game.phys, at, 1);
   else {
     const [w, h, d, col] = FOOD[it.id], g = new THREE.Group(); g.add(box(w, h, d, new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }), 0, 0, 0)); g.position.copy(at);
-    pr = game.phys.addProp(g, { mass: 0.3, kind: it.boost ? 'drink' : 'food', name: it.name, pickable: true, damage: 2, sleep: false }); pr.heal = it.heal || 10; pr.boost = it.boost;
+    pr = game.phys.addProp(g, { mass: 0.3, kind: it.boost ? 'drink' : 'food', name: it.name, pickable: true, damage: 2, sleep: false }); pr.item = it.id; pr.heal = it.heal || 10; pr.boost = it.boost;
   }
   pr.icon = it.icon;
   if (!game.inv.pick(pr)) { game.phys.removeProp(pr); return false; }
@@ -611,7 +618,7 @@ function interact() {
   if (p.state === 'sit' && game.hasNovel) { p.poser.set(p.poser.want ? null : 'read'); return; }
   if (game.hasPhone && p.state === 'sit') { p.poser.set('phone'); usePhone(); return; }
   if (p.state !== 'free') return;
-  if (game.toilet.use() || game.night.use()) return;
+  if (game.toilet.use() || game.night.use() || game.lift.use()) return;
   if (nearShop(p.pos)) { game.shop.toggle(true); return; }
   if (p.held?.kind === 'drink' || p.held?.kind === 'food') { drink(p); return; }
   const vm = nearVending(p.pos);
@@ -642,9 +649,10 @@ function talk() {
   if (!near || near.pos.distanceTo(p.pos) > 2.2) return;
   const b = game.brains.find((x) => x.ch === near);
   if (game.story?.talk(near)) return;
+  if (b.mode !== 'fight' && p.state === 'free' && game.love.item(p.held) && game.love.has(near.id) && !game.story.active) { game.love.gift(near); return; }
   if (b.mode === 'fight') { game.speech(near, '現在才想講和？'); if (Math.random() < .35) { b.mode = 'idle'; b.target = null; b.anger = 0; game.speech(near, '…好啦算了'); } return; }
   game.score.talks++; p.poser.set(null);
-  if (CAST[near.id] && game.story && !game.schedule.inClass) { game.story.chat(near); return; }
+  if (game.love.has(near.id) && game.story && (!game.schedule.inClass || !CAST[near.id])) { game.story.chat(near); return; }
   game.speech(near, say('talk', near.id)); if (!b.role) { b.talking = p; b.goal = null; b.t = 5; }
   p.play('Talk', 0.3);
 }
@@ -778,7 +786,7 @@ function reportHtml() {
   const rows = [
     ['打趴', S.ko], ['砸壞東西', S.broken], ['打破窗戶', S.glass], ['丟中人', S.throwHits], ['騎車撞人', S.rammed || 0],
     ['投進籃球', S.baskets || 0], ['羽球勝場', `${S.badmintonWins || 0}/${S.badminton || 0}`], ['上完的課', S.classes || 0], ['跟同學聊天', S.talks], ['偷滑手機', S.phoneSneak || 0], ['被打趴', S.downs], ['被教官抓', S.caught || 0],
-    ['賺到的錢', `$${(S.earned || 0).toLocaleString()}`], ['花掉的錢', `$${(S.spent || 0).toLocaleString()}`],
+    ['被搶走的錢', `$${(S.robbed || 0).toLocaleString()}`], ['賺到的錢', `$${(S.earned || 0).toLocaleString()}`], ['花掉的錢', `$${(S.spent || 0).toLocaleString()}`],
   ];
   const bad = S.ko * 3 + S.broken + S.glass * 2 + (S.rammed || 0) * 2 + (S.teacher || 0) * 10;
   const good = (S.classes || 0) * 4 + (S.baskets || 0) + S.talks;
@@ -881,9 +889,9 @@ function updateHud(dt = 0.016) {
     if (veh) prompt += `${prompt ? '　' : ''}${k('car', '車')} 騎${veh.name}`;
   }
   { const sp = game.story?.prompt(), tf = !sp && toFix(p); if (sp) prompt = sp; else if (tf) prompt = `${k('use', '撿')} 扶起${tf.name}`; else if (p.state === 'sit' && game.hasNovel) prompt = `${k('use', '撿')} ${p.poser.want ? '收起' : '看'}碎星誌　${prompt}`; }
-  prompt = game.toilet.prompt(k('use', '撿')) || game.night.prompt(k('use', '撿')) || prompt;
+  prompt = game.toilet.prompt(k('use', '撿')) || game.night.prompt(k('use', '撿')) || game.lift.prompt(k('use', '撿')) || prompt;
   const near = !p.match && p.state !== 'ride' && game.chars.find((c) => c !== p && c.alive && c.pos.distanceTo(p.pos) < 1.8);
-  if (near) prompt += `${prompt ? '　' : ''}${k('talk', '聊')} 跟${near.name}聊天`;
+  if (near) { const it = p.state === 'free' && game.love.has(near.id) && game.love.item(p.held); prompt += `${prompt ? '　' : ''}${k('talk', '聊')} ${it ? `把${p.held.name}送給${near.name}` : `跟${near.name}聊天`}`; }
   if (!settings.hints && !p.match || game.shop.open) prompt = '';
   if (prompt !== updateHud.prompt) { $('prompt').innerHTML = updateHud.prompt = prompt; $('prompt').style.display = prompt ? 'block' : 'none'; }
   // name tags: a name when somebody is close, speaking or after you; the health bar only once it matters; never on top of each other
@@ -931,7 +939,7 @@ async function main() {
   // the player's own name goes on the uniform and into the dialogue
   const nameBox = $('name'), clean = (t) => t.replace(/[<>&"'\s]/g, '').slice(0, 5);
   const nm = (!AUTO && clean(localStorage.getItem('wufeng-name') || '')) || fullRoster[0].name; nameBox.value = nm;
-  const roster = fullRoster.filter((r) => r.role !== 'other' && r.role !== 'faculty');       // faculty: loaded on the days they teach
+  const roster = fullRoster.filter((r) => r.role !== 'other' && r.role !== 'faculty' && r.role !== 'gang' && r.role !== 'wheel');       // faculty: loaded on the days they teach
   const later = fullRoster.filter((r) => r.role === 'other').slice(0, isTouch ? 3 : 99);   // phones: fewer extras
   let i = 0, nDone = 0;
   const gltfs = await Promise.all(roster.map((r) => loadGLB(glbUrl(r))
@@ -972,6 +980,14 @@ async function main() {
       ch.other = true; game.chars.push(ch); game.brains.push(b);
     }).catch((e) => console.warn('missing', r.id, e));
   }
+  // next door on 4F
+  for (const r of fullRoster.filter((x) => x.role === 'gang' || x.role === 'wheel')) {
+    const wheel = r.role === 'wheel' && makeWheelchair(game.phys, new THREE.Vector3(3.9, ROOM.Y, -10.6), Math.PI / 2);
+    loadGLB(glbUrl(r)).then((gltf) => {
+      const ch = new Character(game, gltf, { id: r.id, name: r.name, hp: wheel ? 100 : 110, pos: wheel ? new THREE.Vector3(3.2, ROOM.Y, -10.6) : GANG[r.id][0].clone(), facing: Math.PI / 2, look: { name: r.name, no: r.no, dept: r.dept, wear: r.wear || 'polo' } }); ch.other = true;
+      if (!wheel) { tattoo(ch); crop(ch, r.id === 'g_hao' ? 0x6a4020 : 0x15120f); } game.chars.push(ch); game.brains.push(wheel ? new WheelBrain(game, ch, wheel) : new GangBrain(game, ch, game.club));
+    }).catch((e) => console.warn('missing', r.id, e));
+  }
   game.setBoard = game.room.setBoard;
   { const c = R.courts[4] || R.courts[0]; R.peSpot = new THREE.Vector3(c.cx, 0, c.cz); }
   game.schedule = new Schedule(game); game.night = new Night(game, reportHtml); faculty(game.schedule.day);
@@ -1003,7 +1019,7 @@ async function faculty(day) {
 function place(ch, q) { ch.standUp(true); ch.body.setTranslation({ x: q.x, y: q.y + 0.92, z: q.z }, true); ch.body.setNextKinematicTranslation({ x: q.x, y: q.y + 0.92, z: q.z }); ch.vis.set(0, 0, 0); ch.sync(); }
 // the next morning: everybody rested and back where they belong
 game.newDay = () => {
-  const p = game.player, R = game.room; markDawn(); game.heat = 0; game.toilet.need = 15; game.toilet.dirty = false; game.stats.dawn = { ...game.stats.v }; game.stats.save();
+  const p = game.player, R = game.room; markDawn(); game.heat = 0; game.love.newDay(); game.club.peace = 60; game.club.caller = null; game.toilet.need = 15; game.toilet.dirty = false; game.stats.dawn = { ...game.stats.v }; game.stats.save();
   for (const c of game.chars) { if (!c.alive) c.revive(1); c.hp = c.maxHp || 100; c.stamina = 100; }
   for (const b of game.brains) {
     if (b.ch === game.shopLady) continue; b.mode = 'idle'; b.target = null; b.anger = 0; b.act = null; b.seatGoal = null; b.gym = b.keepGym ? b.gym : b.role ? null : b.gym; if (b.ch.state === 'ride') b.ch.dismount(); b.ch.poser.set(null);
@@ -1032,7 +1048,7 @@ function start() {
 }
 if (AUTO) game.primary = primary;
 $('start').addEventListener('click', start);
-const resetProgress = () => { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('wufeng-story-v1'); if (game.story) { game.story.ch = 0; game.story.bond = {}; game.story.flags = {}; } missionDone.clear(); for (const k of Object.keys(game.score)) game.score[k] = k === 'record' ? [] : 0; game.money?.reset(); game.stats.reset(); game.schedule?.reset(); markDawn(); $('reset').style.display = 'none'; };
+const resetProgress = () => { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('wufeng-story-v1'); if (game.story) { game.story.ch = 0; game.story.bond = {}; game.story.flags = {}; } missionDone.clear(); for (const k of Object.keys(game.score)) game.score[k] = k === 'record' ? [] : 0; game.money?.reset(); game.stats.reset(); game.love.reset(); game.schedule?.reset(); markDawn(); $('reset').style.display = 'none'; };
 game.menu = new PauseMenu(game, {
   story: () => game.story, missions: () => MISSIONS.map((m, k) => ({ text: mt(m), done: missionDone.has(k), reward: m.$ })), report: reportHtml, close: () => { letGo(); capture(); },
   reset: resetProgress, restart: () => location.reload(),
@@ -1095,7 +1111,7 @@ function frame() {
   const p = game.player;
   const frozen = game.freeze || (AUTO && params.get('freeze') && gameT > parseFloat(params.get('freeze')));
   if (playing() && !frozen) for (let rep = SPEEDUP; rep > 0; rep--) {
-    gameT += dt; game.toilet.update(dt); game.stats.update(dt);
+    gameT += dt; game.toilet.update(dt); game.stats.update(dt); game.club.update(dt);
     const talking = game.story.talking || !!game.toilet.busy || game.night.busy, input = { move: talking ? new THREE.Vector3() : moveDir(), run: down('run') || !!touch?.run, face: yaw + Math.PI }; if (talking) mouseL = mouseR = false;
     const guarding = !p.match && (mouseR && !p.held || !!touch?.guard);
     if (goMount) { const mv = mountStep(dt, input.move); if (mv) input.move = mv; }

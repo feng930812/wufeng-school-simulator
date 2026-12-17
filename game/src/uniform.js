@@ -12,7 +12,8 @@ function cloth(n, cut) {
   return mats.get(n);
 }
 
-// `who`: { name, no, wear: 'polo' | 'jacket' | 'coach' }
+let dept = '子甲';                                  // department and class stitched in front of the number
+// `who`: { name, no, dept: '子甲', wear: 'polo' | 'jacket' | 'coach' }
 export function dress(model, who) {
   const wear = who.wear || 'polo'; let suit = null;
   model.traverse((o) => {
@@ -26,7 +27,7 @@ export function dress(model, who) {
 export function embroider(model, suit, who) {
   suit ||= model.getObjectByName('__suit'); if (!suit) return; suit.name = '__suit';
   for (const o of model.userData.stitches || []) { o.removeFromParent(); o.geometry.dispose(); o.material.map.dispose(); o.material.dispose(); }
-  const jk = who.wear === 'jacket', out = model.userData.stitches = [];
+  dept = who.dept || '子甲'; const jk = who.wear === 'jacket', out = model.userData.stitches = [];
   const name = canvas(384, 112, (g, w, h) => stitched(g, [...who.name].join('\u2009'), w / 2, h / 2, 88, jk ? '#f0a53c' : '#1b2a6b', 'DFKai-SB'));
   out.push(patch(suit, CX - (jk ? 0.076 : 0.054), jk ? 0.19 : 0.187, jk ? 0.056 : 0.056, jk ? 0.021 : 0.021, name));
   if (who.no) {
@@ -46,7 +47,7 @@ function stitched(g, text, x, y, size, col, font) {
   const k = Math.min(1, (x * 2 - 14) / g.measureText(text).width); g.save(); g.translate(x, y); g.scale(k, 1);
   g.lineWidth = size * 0.045; g.strokeStyle = g.fillStyle = col; g.strokeText(text, 0, 0); g.fillText(text, 0, 0); g.restore();
 }
-function number(g, no, w, y, col) { stitched(g, '子', 40, y - 24, 50, col, 'DFKai-SB'); stitched(g, '甲', 40, y + 24, 50, col, 'DFKai-SB'); g.save(); g.translate(72, 0); stitched(g, no, (w - 72) / 2, y + 2, 84, col, 'Times New Roman'); g.restore(); }
+function number(g, no, w, y, col) { stitched(g, dept[0], 40, y - 24, 50, col, 'DFKai-SB'); stitched(g, dept[1], 40, y + 24, 50, col, 'DFKai-SB'); g.save(); g.translate(72, 0); stitched(g, no, (w - 72) / 2, y + 2, 84, col, 'Times New Roman'); g.restore(); }
 // school badge: golden gear with rice ears
 function badge(g, x, y, r) {
   g.save(); g.translate(x, y); g.fillStyle = '#e9a02e';

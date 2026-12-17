@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Dialog } from './dialog.js';
 import { CAST, PLAYER_SEAT } from './cast.js';
 import { CHATS } from './chats.js';
+import { PEOPLE } from './affection.js';
 import { SCRIPTS } from './chapters.js';
 import { keyName } from './settings.js';
 import { isTouch } from './touch.js';
@@ -136,20 +137,24 @@ export class Story {
   }
   // small talk with a classmate: three short conversations each, then their usual lines
   async chat(c) {
-    if (this.talking || this.chatting) return; this.chatting = true; const n = this.run, g = this.game, list = CHATS[c.id] || [], i = this.bond[c.id] || 0, extra = [], b = c.brain, own = b && !b.cmd, sat = c.state === 'sit';
+    if (this.talking || this.chatting) return; this.chatting = true; const n = this.run, g = this.game, list = CHATS[c.id] || PEOPLE[c.id]?.chats || [], scene = !this.active && g.love.next(c.id), i = this.bond[c.id] || 0, extra = [], b = c.brain, own = b && !b.cmd, sat = c.state === 'sit';
     if (own) b.cmd = { safe: true, face: sat ? null : () => this.me.pos, sit: sat, pose: b.act?.k === 'read' ? 'read' : null };
     try {
       if (c.id === 'ziqi') extra.push(['PK 一首！', async () => { await this.say(c.id, '來啊，輸的不准哭。'); const r = await this.guard(g.rhythm.play(c.name)); if (r) await this.say(c.id, r.win ? '…你是不是偷練過？' : '手速還差一點，再練練。'); }]);
       if (c.id === 'pinheng' && !this.active && g.schedule.left > 100) extra.push(['去活動中心打球', async () => { await this.say(c.id, '走，我先過去等你。'); const ct = g.room.courts[1]; b.act = { k: 'court', t: 400 }; b.gymSide = -1; b.gym = V(ct.cx - 3.6, 0, ct.cz); b.host = true; }]);
       if (c.id === 'tengfeng' && i >= 2 && !g.hasNovel) extra.push(['借我看一下碎星誌', async () => { await this.say(c.id, '可以，手洗乾淨。看到第幾章不要跟別人講。'); this.lend(); }]);
-      if (i < list.length) {
+      if (scene) { await g.love.play(scene, this); extra.length = 0; }
+      else if (i < list.length) {
         const L = list[i]; for (const [w, t] of L.lines) await this.say(w === 'me' ? 'me' : c.id, t);
         if (L.ask) { const k = await this.choose('me', L.ask[0], L.ask[1]); await this.say(c.id, L.ask[2][k]); } this.bond[c.id] = i + 1; this.save(); if (i + 1 === list.length) g.feed(`❤ 你和<b>${c.name}</b>變熟了`);
-      } else { const T = CAST[c.id].talk; await this.say(c.id, T[Math.random() * T.length | 0]); }
+      } else { const T = (CAST[c.id] || PEOPLE[c.id]).talk; await this.say(c.id, T[Math.random() * T.length | 0]); }
+      g.love.chatted(c.id);
       if (extra.length) { const k = await this.choose('me', '……', [...extra.map((e) => e[0]), '先這樣，掰']); if (extra[k]) await extra[k][1](); }
     } catch (e) { if (e !== STOP) console.error(e); }
     if (n !== this.run) return; this.chatting = false; if (own) b.cmd = null; this.shot = null;
   }
+  // a single line outside a conversation (thanks for a gift, a scolding)
+  async line(c, text) { if (this.talking) return; this.chatting = true; try { await this.say(c.id, text); } catch (e) { if (e !== STOP) console.error(e); } this.chatting = false; this.shot = this.look = null; }
   lend() { this.game.hasNovel = true; this.game.feed('📖 借到碎星誌：坐下後可以在位子上看'); }
   update(dt) {
     this.dlg.update(dt); this.drawSkip(dt); if (!this.on) return;

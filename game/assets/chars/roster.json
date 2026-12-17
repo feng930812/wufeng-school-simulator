@@ -164,5 +164,33 @@
   "id": "t_elec",
   "name": "王亦純",
   "role": "faculty"
+ },
+ {
+  "id": "g_long",
+  "name": "阿龍",
+  "role": "gang",
+  "no": "817101",
+  "dept": "子乙"
+ },
+ {
+  "id": "g_hao",
+  "name": "阿豪",
+  "role": "gang",
+  "no": "817108",
+  "dept": "子乙"
+ },
+ {
+  "id": "g_jie",
+  "name": "阿杰",
+  "role": "gang",
+  "no": "817115",
+  "dept": "子乙"
+ },
+ {
+  "id": "s_wheel",
+  "name": "大福",
+  "role": "wheel",
+  "no": "813007",
+  "dept": "食三"
  }
 ]

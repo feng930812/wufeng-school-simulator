@@ -87,7 +87,7 @@ export class PauseMenu {
     if (S.ch < CHAPTERS.length) this.row(side, S.active ? '跳過這一章' : '跳過下一章', { act: () => { if (!this.armSkip) { this.armSkip = true; this.game.audio.deny(); side.firstChild.textContent = '再按一次確定跳過'; return; } this.armSkip = false; this.hide(); S.skip(); } });
     this.row(side, S.on ? '自由活動（暫停劇情）' : '繼續劇情', { act: () => { S.on = !S.on; if (S.on) S.offer(); else S.stop(); this.game.audio.uiOk(); this.hide(); } });
     head('章節（選擇可以重看）'); CHAPTERS.forEach((c, i) => { const far = Math.max(S.ch, S.far || 0), ok = i <= far; this.row(s, `<span>${tr(c.sub)}　${ok ? tr(c.t) : '？？？'}</span><span>${S.active && i === S.ch ? '進行中' : i < far ? '✔' : i === far ? '下一章' : ''}</span>`, ok ? { act: () => { this.hide(); S.on = true; S.play(i); }, cls: i < S.ch ? 'done' : '' } : { plain: true }); });
-    head('交情'); for (const c of this.game.chars) if (c.brain?.role) { const n = Math.min(3, S.bond[c.id] || 0); this.row(s, `<span>${c.name}</span><span>${'❤'.repeat(n)}${'♡'.repeat(3 - n)}</span>`, { plain: true }); }
+    head('好感度（聊天、送吃的會提升）'); for (const c of this.game.chars) if (this.game.love.has(c.id)) this.row(s, `<span>${c.name}</span><span>${this.game.love.hearts(c.id)}　${this.game.love.level(c.id)} ${this.game.love.get(c.id)}</span>`, { plain: true });
   }
   ability() {
     const St = this.game.stats, s = this.pane(); s.innerHTML = '<div class="head">能力值（最高 100）</div>';

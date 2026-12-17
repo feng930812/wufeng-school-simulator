@@ -13,6 +13,8 @@ section { padding: 18px 20px 120px; } section > p { color: var(--dim); margin: 0
 .who { font-size: 14px; color: var(--dim); padding-top: 7px; } textarea, .ed input, .ed select { width: 100%; font: inherit; color: inherit; border: 1px solid transparent; border-radius: 5px; padding: 5px 8px; background: transparent; resize: none; overflow: hidden; } textarea:hover, textarea:focus, .ed input, .ed select { border-color: var(--line); background: #fcfbf7; }
 .old { grid-column: 2; font-size: 13px; color: var(--dim); padding-left: 9px; } .undo { font-size: 13px; padding: 3px 9px; visibility: hidden; } .ch .undo { visibility: visible; }
 #msg { font-size: 14px; } @media (max-width: 720px) { main { grid-template-columns: 1fr; } nav { position: static; max-height: none; display: flex; overflow: auto; } nav button { width: auto; white-space: nowrap; } .ln { grid-template-columns: 1fr auto; } .who, .old { grid-column: 1 / -1; padding: 0; } }
+.sc { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 18px; } .sc input, .sc select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: inherit; max-width: 100%; } .sc .top { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; } .sc .top label { font-size: 14px; color: var(--dim); } .sc .top input[type=number] { width: 72px; }
+.st { display: flex; gap: 8px; align-items: flex-start; margin: 5px 0; } .st textarea { flex: 1; border: 1px solid var(--line); background: #fff; } .st select { width: 130px; flex: none; } .st button { padding: 4px 9px; font-size: 13px; } .kids { border-left: 3px solid #cfdccb; margin: 4px 0 8px 10px; padding-left: 12px; } .add { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; } .add button { font-size: 13px; padding: 3px 10px; }
 </style></head><body>
 <header><h1>劇情編輯器</h1><input type="search" id="q" placeholder="搜尋台詞或角色"><label><input type="checkbox" id="only"> 只看改過的</label><button id="save" disabled>儲存</button><span id="msg"></span></header>
 <main><nav id="nav"></nav><section id="list"></section></main>
@@ -22,6 +24,7 @@ const src = (n) => fetch(`../src/${n}.js`, { cache: 'no-store' }).then((r) => r.
 const [chapters, chats, cast, story, roster, saved] = await Promise.all([src('chapters'), src('chats'), src('cast'), src('story'), fetch('../assets/chars/roster.json').then((r) => r.json()), fetch('../assets/story/text.json', { cache: 'no-store' }).then((r) => r.json())]);
 const NAME = Object.fromEntries(roster.map((r) => [r.id, r.name])); NAME.me = '主角'; NAME.hero = '主角';
 const texts = { ...saved }; let dirty = false, tab = 0;
+const scenes = await fetch('../assets/story/scenes.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => []); const LOVERS = [...(await src('affection')).matchAll(/(\w+): \{ start:/g)].map((m) => m[1]), STATN = Object.fromEntries([...(await src('stats')).matchAll(/^ {2}(\w+): \{ name: '([^']+)'/gm)].map((m) => [m[1], m[2]]));
 
 // every string literal of a piece of JavaScript, in order: { text, at, end }. Comments and code inside ${…} are skipped over
 function strings(s) {
@@ -47,11 +50,12 @@ function script(body) {
 for (const [src2, what] of [[chats, '聊天'], [cast, '口頭禪']]) { let id = null; const by = new Map(); for (const ln of src2.split('\n')) { const m = /^ {2}(\w+): [[{]/.exec(ln); if (m) id = m[1]; if (!id) continue; for (const l of strings(ln)) { const me = /\['me', $/.test(ln.slice(0, l.at)), opt = /ask: \['[^']*', \[[^\]]*$/.test(ln.slice(0, l.at)); const k = /(\w+): \[[^\]]*$/.exec(ln.slice(0, l.at))?.[1]; (by.get(id) || by.set(id, []).get(id)).push({ ...l, who: me ? '主角' : opt ? '選項' : what === '口頭禪' ? { idle: '自言自語', talk: '被搭話', cls_: '上課時' }[k] || NAME[id] : NAME[id] }); } } for (const [k, v] of by) add(`${what}：${NAME[k] || k}`, v); }
 { const all = new Set(groups.flatMap((g) => g.list.map((l) => l.text))), lost = Object.keys(saved).filter((k) => !all.has(k)); if (lost.length) groups.push({ name: '原文已改動', list: lost.map((text) => ({ text, who: '找不到' })), note: '程式裡的原文變了，這些修改目前沒有作用。可以複製後貼到新的台詞，再按「還原」。' }); }
 
+groups.push({ name: '好感度劇情', list: [], scenes: true });
 const changed = (g) => g.list.filter((l) => texts[l.text] !== undefined && texts[l.text] !== l.text).length;
 function nav() { $('nav').innerHTML = ''; groups.forEach((g, i) => { const b = document.createElement('button'), n = changed(g); b.className = i === tab ? 'on' : ''; b.textContent = g.name; if (n) { const t = document.createElement('i'); t.textContent = n; b.append(t); } b.onclick = () => { tab = i; $('q').value = ''; draw(); scrollTo(0, 0); }; $('nav').append(b); }); }
 const fit = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
 function draw() {
-  nav(); const q = $('q').value.trim(), only = $('only').checked, box = $('list'); box.innerHTML = '';
+  nav(); const q = $('q').value.trim(), only = $('only').checked, box = $('list'); box.innerHTML = ''; if (groups[tab].scenes && !q) { drawScenes(box); return; }
   const p = document.createElement('p'); p.textContent = groups[tab].note && !q ? groups[tab].note : '直接改文字，按「儲存」後重新整理遊戲就會生效。{me} 會換成玩家的名字，${…} 是程式填入的內容，請保留。'; box.append(p);
   for (const l of q ? groups.flatMap((g) => g.list) : groups[tab].list) {
     const now = texts[l.text] ?? l.text, ch = now !== l.text; if (q && !(now + l.text + l.who).includes(q) || only && !ch) continue;
@@ -61,9 +65,42 @@ function draw() {
     t.oninput = upd; t.onchange = nav; d.querySelector('.undo').onclick = () => { t.value = l.text; upd(); nav(); }; box.append(d); fit(t);
   }
 }
+// ---- affection scenes (assets/story/scenes.json): who, from which affection, and a list of steps
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
+const pick = (opts, v, on) => { const s = el('select'); for (const [k, t] of opts) s.append(el('option', { value: k, textContent: t })); if (v && !opts.some(([k]) => k === v)) s.append(el('option', { value: v, textContent: v })); s.value = v; s.onchange = () => { on(s.value); mark(); }; return s; };
+const field = (v, on, ph = '') => { const t = el('textarea', { value: v, rows: 1, placeholder: ph }); t.setAttribute('aria-label', ph || '台詞'); t.oninput = () => { on(t.value); fit(t); mark(); }; setTimeout(() => fit(t)); return t; };
+const again = () => { mark(); const y = scrollY; draw(); scrollTo(0, y); };
+const DO = [['card', '給電梯卡'], ['money:100', '給 $100'], ['love:5', '好感度 +5'], ...Object.entries(STATN).map(([k, n]) => [`${k}:2`, `${n} +2`])];
+function steps(list, who, depth = 0) {
+  const box = el('div'); const people = [['me', '主角'], [who, NAME[who] || who], ...LOVERS.concat('weiying', 'wuxiong', 'jiaoguan').filter((k) => k !== who).map((k) => [k, NAME[k] || k])];
+  list.forEach((x, i) => {
+    const up = el('button', { textContent: '↑', title: '往上移', disabled: !i, onclick: () => { list.splice(i - 1, 0, ...list.splice(i, 1)); again(); } }), del = el('button', { textContent: '刪除', onclick: () => { list.splice(i, 1); again(); } });
+    if (Array.isArray(x)) box.append(el('div', { className: 'st' }, pick(people, x[0] || who, (v) => { x[0] = v; }), field(x[1], (v) => { x[1] = v; }, '台詞'), up, del));
+    else if (x.do) box.append(el('div', { className: 'st' }, el('span', { textContent: '效果', className: 'who' }), pick(DO, x.do, (v) => { x.do = v; }), up, del));
+    else {
+      box.append(el('div', { className: 'st' }, el('span', { textContent: '選擇題', className: 'who' }), field(x.ask, (v) => { x.ask = v; }, '題目，可以寫 ……'), up, del)); const kids = el('div', { className: 'kids' });
+      x.options.forEach((o, j) => {
+        const [nk, nv] = Object.entries(o.need || {})[0] || ['', 10], num = el('input', { type: 'number', min: 1, max: 100, value: nv, oninput: () => { const k = Object.keys(o.need || {})[0]; if (k) o.need[k] = +num.value || 1; mark(); } }), love = el('input', { type: 'number', value: o.love || 0, oninput: () => { o.love = +love.value || 0; mark(); } }); num.style.width = love.style.width = '70px';
+        kids.append(el('div', { className: 'st' }, el('b', { textContent: j + 1 }), field(o.t, (v) => { o.t = v; }, '選項文字'), el('button', { textContent: '刪除選項', onclick: () => { x.options.splice(j, 1); again(); } })),
+          el('div', { className: 'st' }, '需要能力', pick([['', '不用'], ...Object.entries(STATN)], nk, (v) => { if (v) o.need = { [v]: +num.value || 10 }; else delete o.need; }), num, '　選了好感度 +', love), el('div', { className: 'kids' }, steps(o.steps ||= [], who, depth + 1)));
+      });
+      if (x.options.length < 6) kids.append(el('div', { className: 'add' }, el('button', { textContent: '＋選項', onclick: () => { x.options.push({ t: '新選項', steps: [] }); again(); } }))); box.append(kids);
+    }
+  });
+  const put = (v) => () => { list.push(v); again(); }; box.append(el('div', { className: 'add' }, el('button', { textContent: '＋台詞', onclick: put([who, '']) }), ...(depth < 2 ? [el('button', { textContent: '＋選擇題', onclick: put({ ask: '……', options: [{ t: '選項一', steps: [] }, { t: '選項二', steps: [] }] }) })] : []), el('button', { textContent: '＋效果', onclick: put({ do: 'love:5' }) }))); return box;
+}
+function drawScenes(box) {
+  box.append(el('p', { textContent: '好感度到了設定的數字，下次跟這個人聊天就會播放，每段只播一次。需要隱藏屬性的選項，玩家還沒發現那個屬性時不會出現。' }), el('div', { className: 'add' }, el('button', { textContent: '＋新增一段劇情', onclick: () => { scenes.unshift({ id: 's' + Date.now().toString(36), who: LOVERS[0], love: 30, title: '新劇情', steps: [[LOVERS[0], '']] }); again(); } })));
+  const order = [...scenes].sort((a, b) => LOVERS.indexOf(a.who) - LOVERS.indexOf(b.who) || a.love - b.love);
+  for (const s of order) {
+    const love = el('input', { type: 'number', min: 0, max: 100, value: s.love, oninput: () => { s.love = Math.max(0, Math.min(100, +love.value || 0)); mark(); } }), title = el('input', { value: s.title || '', oninput: () => { s.title = title.value; mark(); } }); let sure = false;
+    const del = el('button', { textContent: '刪除這段', onclick: () => { if (!sure) { sure = true; del.textContent = '再按一次確定刪除'; return; } scenes.splice(scenes.indexOf(s), 1); again(); } });
+    box.append(el('div', { className: 'sc' }, el('div', { className: 'top' }, el('label', {}, '角色 ', pick(LOVERS.map((k) => [k, NAME[k] || k]), s.who, (v) => { s.who = v; again(); })), el('label', {}, '好感度達到 ', love), el('label', {}, '標題 ', title), ...(s.again ? [el('label', { textContent: '（卡片被沒收後才會出現，可重複）' })] : []), del), steps(s.steps, s.who)));
+  }
+}
 function mark() { dirty = true; $('save').disabled = false; $('msg').textContent = '有未儲存的修改'; }
 async function save() {
-  try { const r = await fetch('/api/story/text.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(texts) }); if (!r.ok) throw new Error(r.status); dirty = false; $('save').disabled = true; $('msg').textContent = '已儲存，重新整理遊戲就會生效'; }
+  try { const r = await fetch('/api/story/text.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(texts) }); if (!r.ok) throw new Error(r.status); const r2 = await fetch('/api/story/scenes.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(scenes) }); if (!r2.ok) throw new Error(r2.status); dirty = false; $('save').disabled = true; $('msg').textContent = '已儲存，重新整理遊戲就會生效'; }
   catch { $('msg').textContent = '存檔失敗：請用 start.bat 開啟的網址打開這一頁'; }
 }
 $('save').onclick = save; $('q').oninput = draw; $('only').onchange = draw; addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 's') { e.preventDefault(); save(); } }); addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
