@@ -1,5 +1,6 @@
 // Esc pause menu in the style of GTA V: header with name and cash, a row of tabs, a list on the left and details on the right.
 // Keyboard: Q/E tabs, arrows move / adjust, Enter select, Esc back. Everything also works by mouse and touch.
+import { STATS } from './stats.js';
 import { tr } from './text.js';
 import { ACTIONS, settings, saveSettings, resetKeys, bindable, bind, keyName } from './settings.js';
 import { isTouch } from './touch.js';
@@ -35,7 +36,7 @@ export class PauseMenu {
     this.game = game; this.hooks = hooks; this.open = false; this.tab = 0; this.sub = 0; this.focus = -1; this.waiting = null;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     const el = this.el = document.createElement('div'); el.id = 'gmenu'; document.body.appendChild(el);
-    this.tabs = [['地圖', 'map'], ['劇情', 'story'], ['任務', 'missions'], ['統計', 'stats'], ['設定', 'settings'], ['遊戲', 'system']];
+    this.tabs = [['地圖', 'map'], ['劇情', 'story'], ['任務', 'missions'], ['能力', 'ability'], ['統計', 'stats'], ['設定', 'settings'], ['遊戲', 'system']];
     addEventListener('keydown', (e) => this.key(e), true);
     addEventListener('mousedown', (e) => { if (this.waiting) { e.preventDefault(); e.stopPropagation(); this.assign('Mouse' + e.button); } }, true);
     if (isTouch) { const b = document.createElement('button'); b.id = 'mbtn'; b.textContent = '☰'; b.onclick = () => this.show(); document.body.appendChild(b); }
@@ -87,6 +88,11 @@ export class PauseMenu {
     this.row(side, S.on ? '自由活動（暫停劇情）' : '繼續劇情', { act: () => { S.on = !S.on; if (S.on) S.offer(); else S.stop(); this.game.audio.uiOk(); this.hide(); } });
     head('章節（選擇可以重看）'); CHAPTERS.forEach((c, i) => { const far = Math.max(S.ch, S.far || 0), ok = i <= far; this.row(s, `<span>${tr(c.sub)}　${ok ? tr(c.t) : '？？？'}</span><span>${S.active && i === S.ch ? '進行中' : i < far ? '✔' : i === far ? '下一章' : ''}</span>`, ok ? { act: () => { this.hide(); S.on = true; S.play(i); }, cls: i < S.ch ? 'done' : '' } : { plain: true }); });
     head('交情'); for (const c of this.game.chars) if (c.brain?.role) { const n = Math.min(3, S.bond[c.id] || 0); this.row(s, `<span>${c.name}</span><span>${'❤'.repeat(n)}${'♡'.repeat(3 - n)}</span>`, { plain: true }); }
+  }
+  ability() {
+    const St = this.game.stats, s = this.pane(); s.innerHTML = '<div class="head">能力值（最高 100）</div>';
+    for (const [k, q] of Object.entries(STATS)) { const on = St.known(k), v = St.get(k); this.row(s, on ? `<span style="width:7em">${q.icon} ${q.name}</span><span style="flex:1;height:10px;background:rgba(255,255,255,.14);margin:0 16px;align-self:center"><span style="display:block;height:100%;width:${v}%;background:#e8a25c"></span></span><span style="width:2.5em;text-align:right">${v}</span>` : '<span>❔ ？？？</span><span>隱藏屬性</span>', { plain: true }); const t = document.createElement('div'); t.className = 'text'; t.style.cssText = 'opacity:.65;font-size:13px;margin:-2px 0 8px 14px'; t.textContent = on ? `${q.note}。提升方式：${q.how}` : '還沒發現'; s.appendChild(t); }
+    const n = document.createElement('div'); n.className = 'text'; n.innerHTML = `<p>跑步速度 ×${St.speed.toFixed(2)}　攻擊傷害 ×${St.damage.toFixed(2)}</p>`; s.appendChild(n);
   }
   stats() { const s = this.pane(); s.innerHTML = `<div class="text">${this.hooks.report()}</div>`; }
   settings() {

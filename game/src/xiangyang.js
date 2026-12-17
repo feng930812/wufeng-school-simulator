@@ -62,7 +62,7 @@ export function buildXiangyang({ block, plane, flat, label, M, std, facade, ramp
   label('電子三乙　八加九專區', 3.4, 0.42, V(-1, Y4 + 2.1, ROOMS4.yi[1] - 0.1), Math.PI, { color: '#c22', bg: '#f4e7c8', font: 'bold 84px "DFKai-SB","Microsoft JhengHei"' }); label('食品安全　人人有責', 3.4, 0.5, V(-1, Y4 + 2.1, ROOMS4.food[1] - 0.1), Math.PI, { color: '#1d6b3a', bg: '#eaf4dc' });
   {                                                                               // 英文教學研究室: where the teachers of the day wait for their lesson
     const [z0, z1] = ROOMS4.staff, zm = (z0 + z1) / 2; for (const x of [-3.2, -1.2, 0.8]) for (const s of [-1, 1]) { const z = zm + s * 1.45; block(x - 0.7, x + 0.7, Y4 + 0.7, Y4 + 0.75, z - 0.35, z + 0.35, woodL, NC); block(x - 0.66, x + 0.66, Y4, Y4 + 0.7, z - 0.3, z + 0.3, steel); block(x - 0.4, x - 0.15, Y4 + 0.75, Y4 + 0.95, z - 0.15, z + 0.15, green, NC); block(x + 0.1, x + 0.5, Y4 + 0.75, Y4 + 1.08, z - 0.02, z + 0.02, dark, NC); }
-    info.staffRoom = [V(-2.2, Y4, zm), V(-0.2, Y4, zm), V(1.8, Y4, zm), V(3.2, Y4, zm + 0.9), V(3.2, Y4, zm - 0.9), V(2.6, Y4, zm + 1.6)];
+    info.staffRoom = [[2.5, 1.65], [2.5, -1.65], [3.8, 1.65], [3.8, -1.65], [-2.2, 0.8], [0, -0.8]].map(([x, d]) => V(x, Y4, zm + d));
   }
 
   // ---- toilets on every floor (the north end of 2F has none): stalls on one side, urinals on the other, wash basins by the door

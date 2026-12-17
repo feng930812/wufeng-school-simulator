@@ -282,9 +282,9 @@ export class Character {
     let speed = 0;
     if (this.state === 'free' && input.move.lengthSq() > 0.001) {
       const run = input.run && this.stamina > 1;
-      const S = this.isPlayer ? SPEED.player : SPEED.npc; speed = run ? S[1] : S[0];
+      const S = this.isPlayer ? SPEED.player : SPEED.npc; speed = run ? S[1] * (this.isPlayer ? this.game.stats.speed : 1) : S[0];
       if (this.held && this.held.body.mass() > 6) speed *= 0.7;
-      if (run && !(this.boost > 0)) this.stamina = Math.max(0, this.stamina - dt * 12);
+      if (run && !(this.boost > 0)) this.stamina = Math.max(0, this.stamina - dt * 12 * (this.isPlayer ? this.game.stats.drain : 1));
       want.copy(input.move).multiplyScalar(speed);
       const target = input.lock && input.face !== undefined ? input.face : Math.atan2(input.move.x, input.move.z);
       let d = target - this.facing; d = Math.atan2(Math.sin(d), Math.cos(d));

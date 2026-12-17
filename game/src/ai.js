@@ -4,6 +4,7 @@ import { Follower } from './nav.js';
 import { ROOM } from './classroom.js';
 import { on4F, inOurRoom } from './xiangyang.js';
 import { CAST, TEACH } from './cast.js';
+import { FACULTY } from './timetable.js';
 import { palms } from './kungfu.js';
 
 const LINES = {
@@ -76,6 +77,7 @@ export class Brain {
     const ch = this.ch;
     if (on) { this.goal = null; this.talking = null; if (ch.state === 'dance') ch.setState('free'); }
     else if (ch.state === 'sit') this.t = Math.random() * 3;        // stand up a moment after the bell
+    if (!on && this.role && this.game.schedule.pe && this.game.room.peSpot && Math.random() < 0.65) this.act = { k: 'hall', t: 130, rest: 130, goal: this.game.room.peSpot.clone().add(new THREE.Vector3(Math.random() * 5 - 2.5, 0, 1.5 + Math.random() * 4)) };
   }
   pickSeat() {
     const g = this.game, ch = this.ch;
@@ -449,7 +451,7 @@ export class TeacherBrain extends Brain {
   }
 }
 
-// 黃顯影 (班導) and 許武熊 (數學): whoever has the lesson lectures; otherwise the corridor, or the badminton court.
+// The teachers: whoever has the lesson (timetable.js) lectures; 紀停飛 waits in the gym; otherwise the staff room on 4F, or the badminton court.
 export class LecturerBrain extends Brain {
   constructor(game, ch, o) {
     super(game, ch, 0);
@@ -461,7 +463,7 @@ export class LecturerBrain extends Brain {
     ch.onDown = () => { game.feed(`<b style="color:#ff8080">你把${o.title}打趴了…教官暴怒中</b>`); game.addHeat(60); };
   }
   classTime(on) {
-    const mine = on && this.o.teaches(this.game.schedule.lesson % 8); this.inClass = mine; this.act = null; this.match?.end('🔔 上課了，比賽先暫停'); this.gym = null;
+    const L = this.game.schedule.now, mine = on && L?.by === this.ch.id; this.inClass = mine; this.pe = !on && this.game.schedule.pe && L.by === this.ch.id; this.act = null; this.match?.end('🔔 上課了，比賽先暫停'); this.gym = null;
     if (mine) { this.game.lecturer = this.ch; this.game.speech(this.ch, this.o.open); }
     else if (!on && this.o.court && (Math.random() < 0.6 || this.o.always)) { const c = this.game.room.courts[1]; this.gymSide = 1; this.gym = new THREE.Vector3(c.cx + 3.6, 0, c.cz); this.host = true; }
   }
@@ -472,9 +474,10 @@ export class LecturerBrain extends Brain {
     if (ch.state === 'down') { if (ch.downT > 15) ch.revive(1); ch.update(dt, input); return; }
     if (this.cmd) { this.command(dt, input); ch.update(dt, input); return; }
     if (this.gym && !this.inClass) { this.gymIdle(dt, input); return; }
-    const goal = this.inClass ? this.desk : this.home;
+    const goal = this.inClass ? this.desk : this.pe ? this.game.room.peSpot : this.home;
     const d = goal.clone().sub(ch.pos); if (Math.abs(d.y) < 1.4) d.y = 0;
     if (d.length() > 0.45) { input.move.copy(this.towards(goal, dt)).multiplyScalar(this.inClass ? 1 : 0.7); input.run = this.inClass && d.length() > 5; this.unstick(dt); }
+    else if (this.pe && (this.t -= dt) < 0) { this.t = 9 + Math.random() * 8; if (g.player.pos.distanceTo(ch.pos) < 25) g.speech(ch, pickOf(FACULTY[ch.id].lines)); }
     else if (this.inClass) {
       input.face = 0; input.lock = true;
       let k = 0 - ch.facing; k = Math.atan2(Math.sin(k), Math.cos(k)); ch.facing += k * Math.min(1, dt * 4);
@@ -482,7 +485,7 @@ export class LecturerBrain extends Brain {
       if (this.t <= 0) {
         this.t = 7 + Math.random() * 8;
         const z = Math.random() < .3 && g.brains.find((b) => b.role && b.ch.state === 'sit' && b.act?.k === 'sleep');        // wakes somebody up
-        if (z) { g.speech(ch, `${z.ch.name}！不要睡了`); z.act = { k: 'listen', t: 20 }; setTimeout(() => g.speech(z.ch, '…我沒有睡'), 1500); } else g.speech(ch, pickOf(TEACH[ch.id] || TEACH.weiying));
+        if (z) { g.speech(ch, `${z.ch.name}！不要睡了`); z.act = { k: 'listen', t: 20 }; setTimeout(() => g.speech(z.ch, '…我沒有睡'), 1500); } else g.speech(ch, pickOf(TEACH[ch.id] || FACULTY[ch.id]?.lines || TEACH.weiying));
       }
     }
     ch.update(dt, input);

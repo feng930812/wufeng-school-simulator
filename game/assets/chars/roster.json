@@ -124,5 +124,45 @@
   "role": "other",
   "no": "816021",
   "wear": "polo"
+ },
+ {
+  "id": "t_lit",
+  "name": "江慈星",
+  "role": "faculty"
+ },
+ {
+  "id": "t_eng",
+  "name": "蔡鈴佩",
+  "role": "faculty"
+ },
+ {
+  "id": "t_lab",
+  "name": "洪睿智",
+  "role": "faculty"
+ },
+ {
+  "id": "t_pe",
+  "name": "紀停飛",
+  "role": "faculty"
+ },
+ {
+  "id": "t_mcu",
+  "name": "陳如意",
+  "role": "faculty"
+ },
+ {
+  "id": "t_bio",
+  "name": "陳乘章",
+  "role": "faculty"
+ },
+ {
+  "id": "t_chip",
+  "name": "洪金天",
+  "role": "faculty"
+ },
+ {
+  "id": "t_elec",
+  "name": "王亦純",
+  "role": "faculty"
  }
 ]

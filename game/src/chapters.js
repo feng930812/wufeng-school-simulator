@@ -9,7 +9,7 @@ const Y = ROOM.Y, V = (x, y, z) => new THREE.Vector3(x, y, z), key = (a, t) => (
 
 // ================================================================ 序章 遲到的第一天
 async function c0() {
-  const g = this.game, R = g.room, p = this.me, S = g.schedule, tf = this.who('tengfeng'); p.standUp(true); g.teleport(V(18, 0, 41), Math.PI); S.phase = 'class'; S.left = 150; S.lesson = 0; S.sat = 0; g.setBoard?.('國文：出師表');
+  const g = this.game, R = g.room, p = this.me, S = g.schedule, tf = this.who('tengfeng'); p.standUp(true); g.teleport(V(18, 0, 41), Math.PI); S.over = { name: '班會', by: 'weiying', topic: '歡迎新同學' }; S.phase = 'class'; S.left = S.full = 150; S.lesson = 0; S.sat = 0; S.mode = null; g.setBoard?.('班會：歡迎新同學');
   for (const b of g.brains) { if (b.ch !== tf) b.classTime?.(true); if (b.role && b.ch !== tf) this.place(b.ch, b.seat.pos.x + 0.6, b.seat.pos.z, Y); }
   this.place(tf, 14.6, 42.5); this.place(this.who('weiying'), 0.6, -4.5, Y + 0.12); { const b = this.brain('jiaoguan'); this.place(b.ch, R.officer.x, R.officer.z); b.home = b.desk; b.roundT = 999; }
   this.cmd('tengfeng', { go: () => p.pos.clone().add(V(-1.1, 0, -0.7)), near: 0.5, face: () => p.pos });

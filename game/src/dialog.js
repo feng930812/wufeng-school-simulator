@@ -10,7 +10,7 @@ const CSS = `
 #dlg .who.me { background: #2c6fbf; } #dlg .who.staff { background: #7d3fa0; } #dlg .who.none { display: none; }
 #dlg .txt { min-height: 74px; padding: 16px 30px 20px; background: linear-gradient(90deg, rgba(8,12,22,.92), rgba(8,12,22,.8)); border-left: 5px solid #e8742c; }
 #dlg .txt i { opacity: .55; float: right; font-style: normal; font-size: 13px; margin-top: 12px; animation: blink 1s infinite alternate; } @keyframes blink { to { opacity: .15; } }
-#dlg .opt { margin-top: 5px; padding: 8px 30px; background: rgba(8,12,22,.82); border-left: 5px solid transparent; } #dlg .opt.on { background: #f3f1ea; color: #14161c; text-shadow: none; border-left-color: #e8742c; } #dlg .opt b { opacity: .6; margin-right: 12px; }
+#dlg .opt { margin-top: 5px; padding: 8px 30px; background: rgba(8,12,22,.82); border-left: 5px solid transparent; } #dlg .opt.on { background: #f3f1ea; color: #14161c; text-shadow: none; border-left-color: #e8742c; } #dlg .opt b { opacity: .6; margin-right: 12px; } #dlg .opt.lock { opacity: .55; } #dlg .opt small { font-size: 13px; }
 body.talk #slots, body.talk #prompt, body.talk #status, body.talk #mission, body.talk #cross, body.talk #tc, body.talk #goal, body.talk #cash, body.talk #clock, body.talk .tag { visibility: hidden; }
 #bars { position: fixed; inset: 0; pointer-events: none; z-index: 2; } #bars::before, #bars::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .5s; } #bars::after { bottom: 0; } body.talk #bars::before, body.talk #bars::after { height: 6vh; }
 #card { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; text-align: center; background: #05070c; opacity: 0; pointer-events: none; transition: opacity .9s; } #card.on { opacity: 1; } #card small { display: block; font-size: 18px; letter-spacing: 10px; color: #e8a25c; } #card b { display: block; font-size: 52px; letter-spacing: 14px; margin: 14px 0; font-family: "DFKai-SB", "Microsoft JhengHei", serif; } #card p { opacity: .75; font-size: 17px; white-space: pre-line; line-height: 2; }
@@ -31,8 +31,9 @@ export class Dialog {
     for (const [t, on] of [['pointerdown', true], ['pointerup', false], ['pointerleave', false], ['pointercancel', false]]) sk.addEventListener(t, (e) => { e.stopPropagation(); e.preventDefault(); this.game.story?.holdSkip(on, t !== 'pointerup'); });
     for (const t of ['touchstart', 'mousedown']) sk.addEventListener(t, (e) => e.stopPropagation());
   }
+  // opts: strings, or { t, lock } = shown grey with the reason, cannot be chosen
   show(who, cls, text, opts) {
-    who = tr(who); text = tr(text); opts = opts && opts.map(tr);
+    who = tr(who); text = tr(text); this.locks = opts?.map((o) => o.lock || ''); opts = opts && opts.map((o) => tr(o.t ?? o));
     this.open = true; document.body.classList.add('talk'); this.full = text; this.n = 0; this.opts = opts; this.sel = 0;
     this.el.style.display = 'block'; this.el.innerHTML = `<div class="who ${cls}"><span></span></div><div class="txt"><span></span></div>`;
     this.el.querySelector('.who span').textContent = who || ''; this.t = this.el.querySelector('.txt span');
@@ -46,12 +47,12 @@ export class Dialog {
   }
   full_() {
     this.n = this.full.length; this.t.textContent = this.full;
-    if (this.opts && !this.el.querySelector('.opt')) { this.opts.forEach((o, i) => { const d = document.createElement('div'); d.className = 'opt'; d.dataset.i = i; d.innerHTML = `<b>${i + 1}</b>`; d.append(o); this.el.appendChild(d); }); this.mark(); }
+    if (this.opts && !this.el.querySelector('.opt')) { this.opts.forEach((o, i) => { const d = document.createElement('div'); d.className = 'opt'; d.dataset.i = i; d.innerHTML = `<b>${i + 1}</b>`; d.append(o); if (this.locks?.[i]) { d.classList.add('lock'); const s = document.createElement('small'); s.textContent = `　🔒 需要 ${this.locks[i]}`; d.append(s); } this.el.appendChild(d); }); this.mark(); }
     else if (!this.opts && !this.el.querySelector('i')) { const i = document.createElement('i'); i.textContent = isTouch ? '點一下繼續' : `${keyName('use')} 繼續`; this.el.querySelector('.txt').prepend(i); }
   }
   mark() { this.el.querySelectorAll('.opt').forEach((d, i) => d.classList.toggle('on', i === this.sel)); }
   next() { if (!this.open) return; if (this.n < this.full.length) { this.full_(); return; } if (this.opts) { this.pick(); return; } this.finish(0); }
-  pick() { if (this.n < this.full.length) { this.full_(); return; } this.finish(this.sel); }
+  pick() { if (this.n < this.full.length) { this.full_(); return; } if (this.locks?.[this.sel]) { this.game.audio.deny(); return; } this.finish(this.sel); }
   finish(v) { this.game.audio.uiMove(); const d = this.done; this.done = null; this.close(); d?.(v); }
   close() { this.open = false; this.el.style.display = 'none'; clearTimeout(this.off); this.off = setTimeout(() => { if (!this.open) document.body.classList.remove('talk'); }, 60); }
   key(code, acts) {

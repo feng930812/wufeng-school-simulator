@@ -54,7 +54,11 @@ export class Story {
     const [name, cls, c] = this.speaker(id), t = text.replaceAll('{me}', this.me.name); if (c && c !== this.me) this.game.audio.voice(c.id, text.replaceAll('{me}', ''), 0);
     await this.guard(this.dlg.say(name, cls, t));
   }
-  async choose(id, text, opts) { this.fast = false; const [name, cls] = this.speaker(id); return this.guard(this.dlg.choose(name, cls, text, opts)); }
+  // an option is a string, or { t, need: { int: 30 } } to ask for a stat (stats.js); returns the index in opts
+  async choose(id, text, opts) {
+    this.fast = false; const [name, cls] = this.speaker(id), St = this.game.stats, ok = opts.map((o, i) => i).filter((i) => !opts[i].need || St.shows(opts[i].need));
+    const k = await this.guard(this.dlg.choose(name, cls, text, ok.map((i) => (opts[i].need ? { t: opts[i].t, lock: St.meets(opts[i].need) ? '' : St.label(opts[i].need) } : opts[i])))); return ok[k];
+  }
   // the camera looks at whoever speaks; the listener turns to them
   focus(c) {
     const p = this.me; if (c && c !== p) this.look = c; const o = this.look; if (!o || o.pos.distanceTo(p.pos) > 7) { this.shot = null; return; }
