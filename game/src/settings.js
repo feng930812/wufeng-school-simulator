@@ -9,7 +9,7 @@ export const ACTIONS = [
   ['attack', '攻擊 / 丟出 / 擊球', 'Mouse0', '戰鬥與道具'], ['aim', '瞄準（有道具）/ 防禦（空手）', 'Mouse2', '戰鬥與道具'], ['use', '撿東西 / 互動 / 買 / 喇叭', 'KeyE', '戰鬥與道具'],
   ['drop', '放下手上的道具', 'KeyG', '戰鬥與道具'], ['wheel', '道具輪盤（按住）', 'Tab', '戰鬥與道具'],
   ['talk', '跟人聊天', 'KeyT', '校園生活'], ['sit', '坐下 / 站起來', 'KeyX', '校園生活'], ['dance', '跳舞', 'KeyB', '校園生活'], ['photo', '拍照', 'KeyP', '校園生活'],
-  ['map', '大地圖', 'KeyM', '畫面'], ['cam', '切換鏡頭遠近', 'KeyV', '畫面'], ['look', '看後面（按住）', 'KeyC', '畫面'], ['report', '成績單', 'KeyJ', '畫面'],
+  ['map', '大地圖', 'KeyM', '畫面'], ['cam', '切換鏡頭遠近', 'KeyV', '畫面'], ['look', '看後面（按住）', 'KeyC', '畫面'], ['report', '成績單', 'KeyJ', '畫面'], ['skip', '跳過劇情對話（按住＝跳過整章）', 'KeyK', '畫面'],
 ];
 const DEF_KEYS = Object.fromEntries(ACTIONS.map(([id, , code]) => [id, code]));
 const DEF = { master: 80, music: 45, sfx: 80, voice: 100, sens: 50, invertY: false, quality: 'high', hints: true };

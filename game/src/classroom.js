@@ -294,7 +294,7 @@ function makeDesk(phys, mats, pos, o = {}) {
     g.add(box(0.035, 0.61, 0.035, mats.deskFrame, x, 0.305, z));
   g.add(box(w - 0.06, 0.025, 0.025, mats.deskFrame, 0, 0.12, -d / 2 + 0.03));
   g.position.copy(pos);
-  return phys.addProp(g, { mass: o.mass ?? 12, kind: 'desk', name: o.name ?? '課桌', breakable: o.breakable ?? 6, hp: 2, damage: 22 });
+  return phys.addProp(g, { mass: o.mass ?? 20, com: 0.12, kind: 'desk', name: o.name ?? '課桌', breakable: o.breakable ?? 6, hp: 2, damage: 22 });
 }
 
 function makeChair(phys, mats, pos, rotY) {
@@ -306,7 +306,7 @@ function makeChair(phys, mats, pos, rotY) {
   g.add(box(0.36, 0.12, 0.02, mats.chair, 0, 0.76, 0.16));
   g.add(box(0.34, 0.02, 0.02, mats.chair, 0, 0.12, 0));
   g.position.copy(pos); g.rotation.y = rotY;
-  return phys.addProp(g, { mass: 4, kind: 'chair', name: '椅子', breakable: 4, hp: 3, pickable: true, damage: 20 });
+  return phys.addProp(g, { mass: 6, com: 0.08, kind: 'chair', name: '椅子', breakable: 4, hp: 3, pickable: true, damage: 20 });
 }
 
 function makeBag(phys, mats, pos) {

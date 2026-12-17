@@ -76,6 +76,11 @@ export class Physics {
       o.castShadow = true; o.receiveShadow = true;
     });
     if (opts.merge !== false) this.mergeVisual(group);
+    // school furniture is bottom-heavy (steel feet): the weight sits near the floor, so a bump slides it a little and only a real hit knocks it over
+    if (opts.com != null) {
+      const m = opts.mass, w = opts.inertia ?? 0.12 * m; for (const p of parts) p.col.setDensity(0);
+      body.setAdditionalMassProperties(m, { x: 0, y: opts.com, z: 0 }, { x: w, y: w * 0.6, z: w }, { x: 0, y: 0, z: 0, w: 1 }, true); body.setAngularDamping(1.8); body.sleep();
+    }
     const prop = { group, body, parts, kind: opts.kind || 'prop', name: opts.name || '東西', breakable: opts.breakable || 0,
       pickable: opts.pickable ?? false, damage: opts.damage ?? 10, hp: opts.hp ?? 1, held: false, thrown: 0, thrower: null, broken: false };
     prop.furn = /desk|chair/.test(prop.kind); this.props.set(body.handle, prop);

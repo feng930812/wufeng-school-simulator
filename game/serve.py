@@ -6,6 +6,7 @@ only listens on localhost.
 """
 import http.server
 import functools
+import json
 import os
 import sys
 
@@ -29,6 +30,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
+
+    # tools/story-editor.html saves the story files here. Only a page served by this very server may write, and only these files.
+    def do_POST(self):
+        name = self.path.removeprefix("/api/story/")
+        host = self.headers.get("Host", "")
+        ok = host.split(":")[0] in ("127.0.0.1", "localhost") and self.headers.get("Origin") == f"http://{host}"
+        if not ok or self.headers.get("Content-Type") != "application/json" or name not in ("text.json", "scenes.json"):
+            return self.send_error(403)
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        except ValueError:
+            return self.send_error(400)
+        path = os.path.join(ROOT, "assets", "story", name)
+        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=1)
+            fh.write("\n")
+        os.replace(path + ".tmp", path)
+        self.send_response(204)
+        self.end_headers()
 
     def log_message(self, *a):
         pass

@@ -10,6 +10,7 @@ import { Trouble } from './trouble.js';
 import { embroider } from './uniform.js';
 import { qfNav, inQF, floorName, QF } from './qingfeng.js';
 import { Story } from './story.js';
+import { tr, loadTexts } from './text.js';
 import { RhythmGame } from './rhythm.js';
 import { Schedule } from './schedule.js';
 import { Sfx } from './audio.js';
@@ -139,6 +140,7 @@ function tagFor(ch) {
   return tags.get(ch);
 }
 game.speech = (ch, text) => {
+  text = tr(text);
   if (ch.isPlayer) return;
   game.audio.voice(ch.id, text, ch.pos.distanceTo(camera.position));
   const el = tagFor(ch).querySelector('.say');
@@ -409,7 +411,7 @@ function press(code) {
 }
 function release(code) {
   keys.delete(code);
-  for (const id of actionsOf(code)) { if (id === 'attack') mouseL = false; if (id === 'aim') mouseR = false; if (id === 'wheel' && game.inv?.wheel) { game.inv.closeWheel(); noteSwap(); } }
+  for (const id of actionsOf(code)) { if (id === 'skip') game.story?.holdSkip(false); if (id === 'attack') mouseL = false; if (id === 'aim') mouseR = false; if (id === 'wheel' && game.inv?.wheel) { game.inv.closeWheel(); noteSwap(); } }
 }
 function letGo() { keys.clear(); mouseL = mouseR = false; if (game.inv) game.inv.wheel = null; }
 addEventListener('keydown', (e) => {
@@ -915,6 +917,7 @@ async function main() {
 
   $('load').textContent = '載入角色…';
   const glbUrl = (r) => `assets/chars/${r.id}/${r.id}.glb${r.v ? `?v=${r.v}` : ''}`;      // v: content hash added by make_dist.sh, so browsers never keep an old model
+  await loadTexts();
   const fullRoster = await (await fetch('assets/chars/roster.json')).json();
   // the player's own name goes on the uniform and into the dialogue
   const nameBox = $('name'), clean = (t) => t.replace(/[<>&"'\s]/g, '').slice(0, 5);

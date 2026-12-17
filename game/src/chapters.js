@@ -56,7 +56,7 @@ async function c1() {
 async function c2() {
   const g = this.game; await this.title(2); await this.say('ziqi', '等我一下，這首快打完了…好，Full Combo。'); await this.say('ziqi', '我劉子綦。你剛剛一直看我的手，有在玩？'); const k = await this.choose('me', '……', ['玩過一點', '沒有，但看起來很帥', '我全服前一百']);
   await this.say('ziqi', ['一點是多少，打一首就知道。', '帥喔？那你更應該試試。', '是喔，那我不用放水了。'][k]); await this.say('ziqi', '規則很簡單：線掃到星星的時候按下去。我跟你打同一首。');
-  let r = null; while (!r) { r = await this.guard(g.rhythm.play('劉子綦')); if (!r && (await this.choose('ziqi', '欸，不要跑啊。', ['再來一次', '下次再說'])) === 1) break; }
+  let r = null; while (!r) { this.fast = false; r = await this.guard(g.rhythm.play('劉子綦')); if (!r && (await this.choose('ziqi', '欸，不要跑啊。', ['再來一次', '下次再說'])) === 1) break; }
   if (r?.win) { await this.say('ziqi', '……你贏了？！'); await this.say('ziqi', '好，我承認你。以後我練新歌你要陪我打。'); } else if (r) { await this.say('ziqi', '節奏感不差，就是還不認識譜。'); await this.say('ziqi', '想再打隨時來找我，我下課都在這。'); } else await this.say('ziqi', '好吧，隨時等你。');
   await this.say('me', '（上課睡覺的人，下課眼睛是亮的。）'); this.know('ziqi');
 }
@@ -114,6 +114,6 @@ async function c6() {
   g.setBoard?.(`歡迎 ${p.name}`); await this.say('kaiyuan', '來了來了！三、二、一——'); ids.forEach((id) => this.bubble(id, '歡迎！')); this.shot = null; await this.wait(1.6);
   for (const [w, l] of [['meixin', '座位表一直有一格是空白的，今天我們把你的名字寫上去了。'], ['weihong', '字是我寫的。這次我練過了。'], ['ziqi', '下次換我贏。'], ['pinheng', '下次換雙打。'], ['yuan', '下次麵包換我買。…大概。'], ['wang', '有事，一起扛。'], ['yingjie', '想學的話，從蹲馬步開始。'], ['tengfeng', '我就說吧，這班很有特色。']]) await this.say(w, l);
   const e = await this.choose('me', '（黑板上是我的名字。）', ['謝謝大家', '以後請多指教', '明天我不會遲到了']); await this.say('tengfeng', ['謝什麼，同班的。', '早就在指教了。', '你這句話，我每天都跟教官說。'][e]); this.shot = null; g.fx.burst(V(0, 2.4, -3), 0xffc23a, 40, 3, 0.05, 1.4); ids.forEach((id) => this.who(id).dance?.()); await this.wait(2.6);
-  this.dlg.card('霧峰農工模擬器', '我們班', `三年忠班，{me}。\n\n—— 故事完，校園生活繼續 ——`.replace('{me}', p.name)); await this.wait(5.5); this.dlg.uncard(); this.flags.done = true;
+  this.dlg.card('霧峰農工模擬器', '我們班', `三年忠班，{me}。\n\n—— 故事完，校園生活繼續 ——`); await this.wait(5.5); this.dlg.uncard(); this.flags.done = true;
 }
 export const SCRIPTS = [c0, c1, c2, c3, c4, c5, c6];

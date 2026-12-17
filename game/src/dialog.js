@@ -1,5 +1,6 @@
 // Dialogue box at the bottom of the screen: name, typewriter text, choices. Advance with the use key, left mouse, Space or Enter; choose with
 // 1-3, or up / down and the use key. Also works by touch. say() and choose() return promises.
+import { tr } from './text.js';
 import { keyName } from './settings.js';
 import { isTouch } from './touch.js';
 
@@ -14,6 +15,8 @@ body.talk #slots, body.talk #prompt, body.talk #status, body.talk #mission, body
 #bars { position: fixed; inset: 0; pointer-events: none; z-index: 2; } #bars::before, #bars::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .5s; } #bars::after { bottom: 0; } body.talk #bars::before, body.talk #bars::after { height: 6vh; }
 #card { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; text-align: center; background: #05070c; opacity: 0; pointer-events: none; transition: opacity .9s; } #card.on { opacity: 1; } #card small { display: block; font-size: 18px; letter-spacing: 10px; color: #e8a25c; } #card b { display: block; font-size: 52px; letter-spacing: 14px; margin: 14px 0; font-family: "DFKai-SB", "Microsoft JhengHei", serif; } #card p { opacity: .75; font-size: 17px; white-space: pre-line; line-height: 2; }
 #move { position: fixed; left: 0; right: 0; top: 30%; text-align: center; z-index: 3; pointer-events: none; opacity: 0; } #move.on { animation: mv 1.5s; } #move small { display: block; color: #ffdf9a; letter-spacing: 12px; } #move b { font: 900 74px "DFKai-SB", "Microsoft JhengHei", serif; color: #ffcf4a; text-shadow: 0 0 22px #ff8a1c, 0 4px 8px #000; letter-spacing: 16px; } @keyframes mv { 0% { opacity: 0; transform: scale(2.2); } 18% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
+#skip { position: fixed; right: 24px; bottom: 30px; z-index: 4; display: none; padding: 9px 18px; font-size: 15px; color: #fff; background: rgba(8,12,18,.78); border: 1px solid rgba(255,255,255,.35); border-radius: 22px; overflow: hidden; cursor: pointer; touch-action: none; } #skip.on { display: block; } #skip u { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #c8582a; } #skip span { position: relative; } #skip b { color: #111; background: #e9e9e9; border-radius: 4px; padding: 0 7px; margin-right: 6px; }
+body.touch #skip { right: 12px; bottom: auto; top: 40%; padding: 12px 14px; font-size: 13px; z-index: 6; }
 body.touch #dlg { font-size: 15px; bottom: 8px; width: min(620px, 78vw); } body.touch #dlg .txt { min-height: 44px; padding: 8px 18px 10px; } body.touch #dlg .opt { padding: 7px 18px; } body.touch #card b { font-size: 32px; }`;
 
 export class Dialog {
@@ -23,8 +26,13 @@ export class Dialog {
     const el = this.el = mk('dlg'); this.open = false; this.done = null; this.sel = 0;
     const tap = (e) => { e.stopPropagation(); e.preventDefault(); const o = e.target.closest?.('.opt'); if (o) { this.sel = +o.dataset.i; this.pick(); } else this.next(); };
     el.addEventListener(isTouch ? 'touchend' : 'mousedown', tap);
+    // skip button: tap = the rest of this talk, hold = the whole chapter
+    const sk = this.skipEl = mk('skip'); sk.innerHTML = '<u></u><span></span>';
+    for (const [t, on] of [['pointerdown', true], ['pointerup', false], ['pointerleave', false], ['pointercancel', false]]) sk.addEventListener(t, (e) => { e.stopPropagation(); e.preventDefault(); this.game.story?.holdSkip(on, t !== 'pointerup'); });
+    for (const t of ['touchstart', 'mousedown']) sk.addEventListener(t, (e) => e.stopPropagation());
   }
   show(who, cls, text, opts) {
+    who = tr(who); text = tr(text); opts = opts && opts.map(tr);
     this.open = true; document.body.classList.add('talk'); this.full = text; this.n = 0; this.opts = opts; this.sel = 0;
     this.el.style.display = 'block'; this.el.innerHTML = `<div class="who ${cls}"><span></span></div><div class="txt"><span></span></div>`;
     this.el.querySelector('.who span').textContent = who || ''; this.t = this.el.querySelector('.txt span');
@@ -54,7 +62,7 @@ export class Dialog {
     else if (acts.includes('use') || acts.includes('attack') || code === 'Space' || code === 'Enter') this.next();
     return true;
   }
-  card(small, big, text = '') { this.card_.innerHTML = '<div><small></small><b></b><p></p></div>'; for (const [q, t] of [['small', small], ['b', big], ['p', text]]) this.card_.querySelector(q).textContent = t; this.card_.classList.add('on'); }
+  card(small, big, text = '') { this.card_.innerHTML = '<div><small></small><b></b><p></p></div>'; for (const [q, t] of [['small', small], ['b', big], ['p', text]]) this.card_.querySelector(q).textContent = tr(t).replaceAll('{me}', this.game.player?.name || ''); this.card_.classList.add('on'); }
   uncard() { this.card_.classList.remove('on'); }
-  banner(a, b) { this.move.innerHTML = '<small></small><b></b>'; this.move.firstChild.textContent = a; this.move.lastChild.textContent = b; this.move.classList.remove('on'); void this.move.offsetWidth; this.move.classList.add('on'); }
+  banner(a, b) { a = tr(a); b = tr(b); this.move.innerHTML = '<small></small><b></b>'; this.move.firstChild.textContent = a; this.move.lastChild.textContent = b; this.move.classList.remove('on'); void this.move.offsetWidth; this.move.classList.add('on'); }
 }

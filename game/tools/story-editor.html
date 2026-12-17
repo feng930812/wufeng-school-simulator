@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>劇情編輯器 · 霧峰農工模擬器</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg:#f3f1ea; --card:#fff; --ink:#23282b; --dim:#6d7679; --line:#d9d5c8; --acc:#1d6b3a; --hot:#b4501d; }
+* { box-sizing: border-box; } body { margin: 0; font: 16px/1.6 "Microsoft JhengHei", "Noto Sans TC", sans-serif; color: var(--ink); background: var(--bg); }
+header { position: sticky; top: 0; z-index: 2; background: var(--acc); color: #fff; padding: 12px 20px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; } header h1 { font-size: 19px; margin: 0 8px 0 0; }
+header input[type=search] { flex: 1; min-width: 160px; max-width: 360px; padding: 7px 12px; border: 0; border-radius: 6px; font: inherit; } header label { font-size: 14px; white-space: nowrap; }
+button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 6px; padding: 6px 14px; } header button { border: 0; font-weight: 700; } button:disabled { opacity: .55; cursor: default; }
+main { display: grid; grid-template-columns: 210px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; } nav { position: sticky; top: 62px; align-self: start; padding: 16px 8px; max-height: calc(100vh - 62px); overflow: auto; }
+nav button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 7px 12px; } nav button.on { background: #dfe8dc; font-weight: 700; } nav button i { font-style: normal; color: var(--hot); font-size: 13px; }
+section { padding: 18px 20px 120px; } section > p { color: var(--dim); margin: 0 0 14px; max-width: 70ch; }
+.ln { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 9px 12px; background: var(--card); border-bottom: 1px solid var(--line); } .ln.ch { border-left: 4px solid var(--hot); }
+.who { font-size: 14px; color: var(--dim); padding-top: 7px; } textarea, .ed input, .ed select { width: 100%; font: inherit; color: inherit; border: 1px solid transparent; border-radius: 5px; padding: 5px 8px; background: transparent; resize: none; overflow: hidden; } textarea:hover, textarea:focus, .ed input, .ed select { border-color: var(--line); background: #fcfbf7; }
+.old { grid-column: 2; font-size: 13px; color: var(--dim); padding-left: 9px; } .undo { font-size: 13px; padding: 3px 9px; visibility: hidden; } .ch .undo { visibility: visible; }
+#msg { font-size: 14px; } @media (max-width: 720px) { main { grid-template-columns: 1fr; } nav { position: static; max-height: none; display: flex; overflow: auto; } nav button { width: auto; white-space: nowrap; } .ln { grid-template-columns: 1fr auto; } .who, .old { grid-column: 1 / -1; padding: 0; } }
+</style></head><body>
+<header><h1>劇情編輯器</h1><input type="search" id="q" placeholder="搜尋台詞或角色"><label><input type="checkbox" id="only"> 只看改過的</label><button id="save" disabled>儲存</button><span id="msg"></span></header>
+<main><nav id="nav"></nav><section id="list"></section></main>
+<script type="module">
+const $ = (id) => document.getElementById(id), CJK = /[\u3400-\u9fff…？！（）]/;
+const src = (n) => fetch(`../src/${n}.js`, { cache: 'no-store' }).then((r) => r.text());
+const [chapters, chats, cast, story, roster, saved] = await Promise.all([src('chapters'), src('chats'), src('cast'), src('story'), fetch('../assets/chars/roster.json').then((r) => r.json()), fetch('../assets/story/text.json', { cache: 'no-store' }).then((r) => r.json())]);
+const NAME = Object.fromEntries(roster.map((r) => [r.id, r.name])); NAME.me = '主角'; NAME.hero = '主角';
+const texts = { ...saved }; let dirty = false, tab = 0;
+
+// every string literal of a piece of JavaScript, in order: { text, at, end }. Comments and code inside ${…} are skipped over
+function strings(s) {
+  const out = []; let i = 0;
+  const str = (q) => { const at = i++; let t = ''; while (i < s.length && s[i] !== q) { if (s[i] === '\\') { const c = s[i + 1]; t += c === 'n' ? '\n' : c; i += 2; } else if (q === '`' && s[i] === '$' && s[i + 1] === '{') { const a = i; let d = 0; do { if (s[i] === '{') d++; else if (s[i] === '}') d--; i++; } while (d && i < s.length); t += s.slice(a, i); } else t += s[i++]; } i++; out.push({ text: t, at, end: i }); };
+  while (i < s.length) { const c = s[i]; if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; } else if (c === "'" || c === '`' || c === '"') str(c); else i++; }
+  return out;
+}
+const groups = [];
+const add = (name, list) => { const seen = new Set(); groups.push({ name, list: list.filter((l) => CJK.test(l.text) && !seen.has(l.text) && seen.add(l.text)) }); };
+// who says it: the nearest call before the string
+function script(body) {
+  return strings(body).map((l) => {
+    const pre = body.slice(0, l.at), m = [...pre.matchAll(/\b(say|choose|bubble|goal|go|act|meet|title|feed|card|setBoard|place|cmd|who|lend|know)\(/g)].pop(); if (!m) return { ...l, who: '文字' };
+    const arg = /^'(\w*)'/.exec(body.slice(m.index + m[0].length)), id = arg?.[1];
+    const kind = { say: NAME[id] || (id ? id : '旁白'), bubble: `${NAME[id] || id}（走路時）`, choose: '選項', goal: '目標', go: '目標', act: '目標', meet: '目標', title: '章節卡', card: '章節卡', feed: '通知', setBoard: '黑板', cmd: `${NAME[id] || id}（走路時）` }[m[1]] || '文字';
+    const first = m[1] === 'choose' && pre.slice(m.index).split("'").length <= 4; return { ...l, who: first ? NAME[id] || '提示' : kind };
+  });
+}
+{ const C = [...story.matchAll(/\{ t: '([^']+)', sub: '([^']+)', who: (?:'(\w+)'|null)(?:, call: '([^']+)')?/g)];
+  const bodies = chapters.split(/async function c\d+\(\)/).slice(1);
+  bodies.forEach((b, i) => add(C[i] ? `${C[i][2]} ${C[i][1]}` : `第 ${i} 段`, [...(C[i] ? [{ text: C[i][2], who: '章節' }, { text: C[i][1], who: '標題' }, ...(C[i][4] ? [{ text: C[i][4], who: `${NAME[C[i][3]]}（招呼）` }] : [])] : []), ...script(b)])); }
+for (const [src2, what] of [[chats, '聊天'], [cast, '口頭禪']]) { let id = null; const by = new Map(); for (const ln of src2.split('\n')) { const m = /^ {2}(\w+): [[{]/.exec(ln); if (m) id = m[1]; if (!id) continue; for (const l of strings(ln)) { const me = /\['me', $/.test(ln.slice(0, l.at)), opt = /ask: \['[^']*', \[[^\]]*$/.test(ln.slice(0, l.at)); const k = /(\w+): \[[^\]]*$/.exec(ln.slice(0, l.at))?.[1]; (by.get(id) || by.set(id, []).get(id)).push({ ...l, who: me ? '主角' : opt ? '選項' : what === '口頭禪' ? { idle: '自言自語', talk: '被搭話', cls_: '上課時' }[k] || NAME[id] : NAME[id] }); } } for (const [k, v] of by) add(`${what}：${NAME[k] || k}`, v); }
+{ const all = new Set(groups.flatMap((g) => g.list.map((l) => l.text))), lost = Object.keys(saved).filter((k) => !all.has(k)); if (lost.length) groups.push({ name: '原文已改動', list: lost.map((text) => ({ text, who: '找不到' })), note: '程式裡的原文變了，這些修改目前沒有作用。可以複製後貼到新的台詞，再按「還原」。' }); }
+
+const changed = (g) => g.list.filter((l) => texts[l.text] !== undefined && texts[l.text] !== l.text).length;
+function nav() { $('nav').innerHTML = ''; groups.forEach((g, i) => { const b = document.createElement('button'), n = changed(g); b.className = i === tab ? 'on' : ''; b.textContent = g.name; if (n) { const t = document.createElement('i'); t.textContent = n; b.append(t); } b.onclick = () => { tab = i; $('q').value = ''; draw(); scrollTo(0, 0); }; $('nav').append(b); }); }
+const fit = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
+function draw() {
+  nav(); const q = $('q').value.trim(), only = $('only').checked, box = $('list'); box.innerHTML = '';
+  const p = document.createElement('p'); p.textContent = groups[tab].note && !q ? groups[tab].note : '直接改文字，按「儲存」後重新整理遊戲就會生效。{me} 會換成玩家的名字，${…} 是程式填入的內容，請保留。'; box.append(p);
+  for (const l of q ? groups.flatMap((g) => g.list) : groups[tab].list) {
+    const now = texts[l.text] ?? l.text, ch = now !== l.text; if (q && !(now + l.text + l.who).includes(q) || only && !ch) continue;
+    const d = document.createElement('div'); d.className = 'ln' + (ch ? ' ch' : ''); d.innerHTML = '<div class="who"></div><textarea rows="1"></textarea><button class="undo">還原</button><div class="old"></div>';
+    d.querySelector('.who').textContent = l.who; const t = d.querySelector('textarea'), old = d.querySelector('.old'); t.value = now; t.setAttribute('aria-label', l.who); old.textContent = ch ? `原文：${l.text}` : '';
+    const upd = () => { const v = t.value, c = v !== l.text && v.trim() !== ''; if (c) texts[l.text] = v; else delete texts[l.text]; d.classList.toggle('ch', c); old.textContent = c ? `原文：${l.text}` : ''; fit(t); mark(); };
+    t.oninput = upd; t.onchange = nav; d.querySelector('.undo').onclick = () => { t.value = l.text; upd(); nav(); }; box.append(d); fit(t);
+  }
+}
+function mark() { dirty = true; $('save').disabled = false; $('msg').textContent = '有未儲存的修改'; }
+async function save() {
+  try { const r = await fetch('/api/story/text.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(texts) }); if (!r.ok) throw new Error(r.status); dirty = false; $('save').disabled = true; $('msg').textContent = '已儲存，重新整理遊戲就會生效'; }
+  catch { $('msg').textContent = '存檔失敗：請用 start.bat 開啟的網址打開這一頁'; }
+}
+$('save').onclick = save; $('q').oninput = draw; $('only').onchange = draw; addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 's') { e.preventDefault(); save(); } }); addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+draw(); window.ready = true;
+</script></body></html>

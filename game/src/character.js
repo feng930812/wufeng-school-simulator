@@ -81,7 +81,7 @@ export class Character {
     this.cc.enableAutostep(0.2, 0.15, false);
     this.cc.enableSnapToGround(0.25);
     this.cc.setApplyImpulsesToDynamicBodies(true);
-    this.cc.setCharacterMass(12);
+    this.cc.setCharacterMass(8);
     this.cc.setSlideEnabled(true);
     // vehicles: no autostep (it snags on the ground at speed)
     this.rcc = world.createCharacterController(0.02);
@@ -352,7 +352,7 @@ export class Character {
   }
 
   calm() {
-    if (this.held || !['free', 'standup', 'pick', 'land'].includes(this.state) || this.knock.lengthSq() > 0.3) return false;
+    if (this.held && !this.isPlayer || !['free', 'standup', 'pick', 'land'].includes(this.state) || this.knock.lengthSq() > 0.3) return false;
     if (!this.isPlayer) return this.brain?.mode !== 'fight';
     return Math.hypot(this.vel.x, this.vel.z) < SPEED.player[0] + 0.5 && !this.game.furniture?.mess(this.pos);
   }

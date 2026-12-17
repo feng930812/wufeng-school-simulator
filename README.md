@@ -91,6 +91,8 @@ python serve.py 8080
 
 然後打開 <http://127.0.0.1:8080/>。Windows 也可以直接雙擊 `game/start.bat`。
 
+**想改劇情的台詞？** 雙擊 `game/story-editor.bat`，在網頁上改完按儲存就好，不用碰程式。
+
 **想放自己的音樂或配音？** 把檔案丟進 `game/assets/audio/`，重開就會生效，不用改程式。檔名規則看[這裡](game/assets/audio/README.md)。
 
 ## 🛠 怎麼做的

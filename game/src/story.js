@@ -8,17 +8,18 @@ import { CHATS } from './chats.js';
 import { SCRIPTS } from './chapters.js';
 import { keyName } from './settings.js';
 import { isTouch } from './touch.js';
+import { tr } from './text.js';
 import { floorName, inQF } from './qingfeng.js';
 
 const KEY = 'wufeng-story-v1', Q = new URLSearchParams(location.search), AUTO = Q.has('auto'), V = (x, y, z) => new THREE.Vector3(x, y, z);
 const STOP = Symbol('stop');
 export const CHAPTERS = [
   { t: '遲到的第一天', sub: '序章', who: null },
-  { t: '合作社特派員', sub: '第一章', who: 'kaiyuan', call: '欸新同學！過來一下' },
-  { t: '手速的世界', sub: '第二章', who: 'ziqi', call: '欸，你手速快不快？' },
-  { t: '拍子先舉起來', sub: '第三章', who: 'pinheng', call: '要不要去打球？' },
-  { t: '一瓶奶茶的距離', sub: '第四章', who: 'weihong', call: '…可以幫我一個忙嗎' },
-  { t: '消失的碎星誌', sub: '第五章', who: 'tengfeng', call: '我的書呢…？' },
+  { t: '合作社特派員', sub: '第一章', who: 'kaiyuan', call: '欸新同學！過來一下', know: ['yuan', 'kaiyuan'] },
+  { t: '手速的世界', sub: '第二章', who: 'ziqi', call: '欸，你手速快不快？', know: ['ziqi'] },
+  { t: '拍子先舉起來', sub: '第三章', who: 'pinheng', call: '要不要去打球？', know: ['pinheng'] },
+  { t: '一瓶奶茶的距離', sub: '第四章', who: 'weihong', call: '…可以幫我一個忙嗎', know: ['weihong', 'meixin'] },
+  { t: '消失的碎星誌', sub: '第五章', who: 'tengfeng', call: '我的書呢…？', know: ['tengfeng', 'yingjie', 'wang'], novel: true },
   { t: '我們班', sub: '終章', who: 'weiying', call: '同學，來一下' },
 ];
 const CSS = `
@@ -44,19 +45,20 @@ export class Story {
   // ---- what a script can do (all of these stop the script when it has been cancelled)
   guard(p) { const n = this.run; return p.then((v) => { if (n !== this.run) throw STOP; return v; }); }
   until(f) { return this.guard(new Promise((r) => this.waits.push({ f, r }))); }
-  wait(s) { let t = s; return this.until((dt) => (t -= dt) <= 0); }
+  wait(s) { let t = s; return this.until((dt) => this.fast || (t -= dt) <= 0); }
   speaker(id) { const c = id === 'me' ? this.me : id && this.who(id); this.focus(c); return [c ? c.name : id || '', c === this.me ? 'me' : c?.staff ? 'staff' : c || id ? '' : 'none', c]; }
   async say(id, text) {
+    if (this.fast) { await this.guard(Promise.resolve()); return; } text = tr(text);
     const [name, cls, c] = this.speaker(id), t = text.replaceAll('{me}', this.me.name); if (c && c !== this.me) this.game.audio.voice(c.id, text.replaceAll('{me}', ''), 0);
     await this.guard(this.dlg.say(name, cls, t));
   }
-  async choose(id, text, opts) { const [name, cls] = this.speaker(id); return this.guard(this.dlg.choose(name, cls, text, opts)); }
+  async choose(id, text, opts) { this.fast = false; const [name, cls] = this.speaker(id); return this.guard(this.dlg.choose(name, cls, text, opts)); }
   // the camera looks at whoever speaks; the listener turns to them
   focus(c) {
     const p = this.me; if (c && c !== p) this.look = c; const o = this.look; if (!o || o.pos.distanceTo(p.pos) > 7) { this.shot = null; return; }
     this.shot = { a: p, b: o, who: c === p ? p : o }; if (p.state === 'free') p.facing = Math.atan2(o.pos.x - p.pos.x, o.pos.z - p.pos.z); if (c && c.state === 'free') c.play('Talk', 0.3);
   }
-  goal(text, at = null) { this.aim = at && typeof at !== 'function' ? () => at : at; this.goalEl.style.display = text ? 'block' : 'none'; this.goalEl.innerHTML = text ? `<b>◆</b>${text}` : ''; }
+  goal(text, at = null) { text = tr(text); if (text) this.fast = false; this.aim = at && typeof at !== 'function' ? () => at : at; this.goalEl.style.display = text ? 'block' : 'none'; this.goalEl.innerHTML = text ? `<b>◆</b>${text}` : ''; }
   async go(text, at, r = 2) { const f = typeof at === 'function' ? at : () => at; this.goal(text, f); await this.until(() => { const q = f(), p = this.me.pos; return Math.hypot(q.x - p.x, q.z - p.z) < r && Math.abs(q.y - p.y) < 1.6 && this.me.alive; }); this.goal(''); }
   async act(text, at, label, r = 1.4) { const f = typeof at === 'function' ? at : () => at; this.goal(text, f); await this.guard(new Promise((res) => { this.action = { at: f, r, label, res }; })); this.goal(''); }
   // walk up to somebody and talk
@@ -66,9 +68,9 @@ export class Story {
   place(c, x, z, y = 0) { c.standUp(true); c.body.setTranslation({ x, y: y + 0.92, z }, true); c.body.setNextKinematicTranslation({ x, y: y + 0.92, z }); c.vis?.set(0, 0, 0); c.sync(); }
   // marker for "follow them": the guide when they are far off and in front, else the destination
   lead(c, at) { const f = (q) => Math.hypot(q.x - at.x, q.z - at.z); return () => (this.me.pos.distanceTo(c.pos) > 14 && f(c.pos) < f(this.me.pos) ? c.pos : at); }
-  bubble(id, t) { const c = this.who(id); if (c) this.game.speech(c, t); }
+  bubble(id, t) { t = tr(t); const c = this.who(id); if (c) this.game.speech(c, t); }
   free() { for (const b of this.game.brains) if (b.cmd && b.ch !== this.game.shopLady) { b.cmd = null; b.act = null; } }
-  async title(i, text = '') { const C = CHAPTERS[i]; this.dlg.card(C.sub, C.t, text); await this.wait(text ? 3.4 : 2.4); this.dlg.uncard(); await this.wait(0.6); }
+  async title(i, text = '') { const C = CHAPTERS[i]; this.fast = false; this.dlg.card(C.sub, C.t, text); await this.wait(text ? 3.4 : 2.4); this.dlg.uncard(); await this.wait(0.6); }
   know(...ids) { for (const id of ids) this.bond[id] = Math.max(this.bond[id] || 0, 1); }
 
   // ---- running the chapters
@@ -78,22 +80,38 @@ export class Story {
   }
   seat(i = PLAYER_SEAT) { return this.game.room.seats[i]; }
   async play(i) {
-    this.stop(); const n = this.run; this.far = Math.max(this.far || 0, this.ch); this.active = true; this.ch = i;      // far: how far the story has got, also while an old chapter is replayed
+    this.stop(); this.fast = false; const n = this.run; this.far = Math.max(this.far || 0, this.ch); this.active = true; this.ch = i;      // far: how far the story has got, also while an old chapter is replayed
     this.game.schedule.hold = 1; this.game.match?.end(); this.game.heat = 0;
     if (i && this.game.schedule.inClass) this.game.schedule.endClass();
     try { await SCRIPTS[i].call(this); } catch (e) { if (e !== STOP) console.error(e); if (n !== this.run) return; }
-    this.active = false; this.free(); this.goal(''); this.game.schedule.hold = 0; this.shot = null; const first = i >= this.far; this.ch = Math.max(i + 1, this.far); this.save();
+    this.active = this.fast = false; this.free(); this.goal(''); this.game.schedule.hold = 0; this.shot = null; const first = i >= this.far; this.ch = Math.max(i + 1, this.far); this.save();
     if (i) { if (first) this.game.money.add(120); this.game.feed(`<b>${CHAPTERS[i].sub}「${CHAPTERS[i].t}」完成</b>`); this.game.audio.done(); } this.offer();
   }
-  stop() { this.run++; this.waits = []; this.action = this.talkTo = null; this.dlg.done = null; if (this.dlg.open) this.dlg.close(); this.dlg.uncard(); this.goal(''); this.free(); this.shot = this.look = null; this.active = false; this.chatting = false; this.game.schedule.hold = 0; this.ch = Math.max(this.ch, this.far || 0); }
-  skip() { if (this.ch >= CHAPTERS.length) return; const i = this.ch; this.stop(); if (this.me.pos.z > 20 || inQF(this.me.pos)) { this.me.standUp(true); this.game.teleport(V(5.8, 0, 2), Math.PI); } this.ch = Math.max(i + 1, this.far || 0); this.save(); this.offer(); }
+  stop() { this.run++; this.waits = []; this.action = this.talkTo = null; this.dlg.done = null; if (this.dlg.open) this.dlg.close(); this.dlg.uncard(); this.goal(''); this.free(); this.shot = this.look = null; this.active = this.fast = false; this.chatting = false; this.game.schedule.hold = 0; this.ch = Math.max(this.ch, this.far || 0); }
+  // skip button / key: a tap drops the lines up to the next choice or objective, holding it for a second drops the whole chapter
+  holdSkip(on, cancel = false) {
+    if (on) { if (this.active || this.talking) this.skipT = 0; return; }
+    const t = this.skipT; this.skipT = null; if (t == null || cancel) return; this.skipTalk();
+  }
+  skipTalk() {
+    if (this.dlg.open && this.dlg.opts) { this.game.audio.deny(); return; }
+    if (!this.dlg.open && !document.getElementById('card').classList.contains('on')) { if (this.active) this.game.feed('這裡沒有對話可以跳過，<b>按住</b>可以跳過整章'); return; }
+    this.fast = true; if (this.dlg.open) { this.dlg.n = this.dlg.full.length; this.dlg.finish(0); }
+  }
+  drawSkip(dt) {
+    const el = this.dlg.skipEl, on = this.active || this.talking; el.classList.toggle('on', !!on); if (!on) { this.skipT = null; return; }
+    if (this.skipT != null && (this.skipT += dt) > 1.1) { this.skipT = null; if (this.active) { this.game.feed(`⏭ 跳過了${CHAPTERS[this.ch].sub}「${tr(CHAPTERS[this.ch].t)}」`); this.skip(); } else this.skipTalk(); return; }
+    el.firstChild.style.width = `${this.active && this.skipT ? Math.min(1, this.skipT / 1.1) * 100 : 0}%`;
+    const h = `${isTouch ? '' : `<b>${keyName('skip')}</b>`}${this.active ? this.talking && !this.dlg.opts ? '跳過對話・按住跳過整章' : '按住跳過整章' : '跳過'}`; if (h !== this.skipH) { this.skipH = h; el.lastChild.innerHTML = h; }
+  }
+  skip() { if (this.ch >= CHAPTERS.length) return; const i = this.ch; this.stop(); this.know(...(CHAPTERS[i].know || [])); if (CHAPTERS[i].novel && !this.game.hasNovel) this.lend(); if (this.me.pos.z > 20 || inQF(this.me.pos)) { this.me.standUp(true); this.game.teleport(V(5.8, 0, 2), Math.PI); } this.ch = Math.max(i + 1, this.far || 0); this.save(); this.offer(); }
   // between chapters: mark the person who has something to say
   offer() { this.next = CHAPTERS[this.ch]?.who || null; this.callT = 12; }
   onBell(start) { if (!start) this.callT = 6; }
   onMatch(foe, win) { this.lastMatch = { foe, win }; }
 
   // ---- hooks from main.js
-  key(code, acts) { return this.dlg.key(code, acts); }
+  key(code, acts) { if (acts.includes('skip') && (this.active || this.talking)) { this.holdSkip(true); return true; } return this.dlg.key(code, acts); }
   within(a) { const q = a.at(), p = this.me.pos; return Math.hypot(q.x - p.x, q.z - p.z) < a.r && Math.abs(q.y - p.y) < 1.5; }
   use() {
     const p = this.me, a = this.action; if (p.state !== 'free') return false;
@@ -128,17 +146,17 @@ export class Story {
   }
   lend() { this.game.hasNovel = true; this.game.feed('📖 借到碎星誌：坐下後可以在位子上看'); }
   update(dt) {
-    this.dlg.update(dt); if (!this.on) return;
+    this.dlg.update(dt); this.drawSkip(dt); if (!this.on) return;
     for (const w of [...this.waits]) if (w.f(dt)) { const i = this.waits.indexOf(w); if (i >= 0) this.waits.splice(i, 1); w.r(); }
     if (!this.active && this.next && !this.game.schedule.inClass && !this.chatting && (this.callT -= dt) < 0) {
-      const c = this.who(this.next); if (c && c.pos.distanceTo(this.me.pos) < 12) { this.callT = 22; this.game.speech(c, CHAPTERS[this.ch].call); }
+      const c = this.who(this.next); if (c && c.pos.distanceTo(this.me.pos) < 12) { this.callT = 22; this.game.speech(c, tr(CHAPTERS[this.ch].call)); }
     }
   }
   // objective line + floating marker + minimap target
   target() { if (!this.on) return null; if (this.aim) return this.aim(); return !this.active && this.next && !this.game.schedule.inClass ? this.who(this.next)?.pos || null : null; }
   draw(camera) {
     const m = this.markEl, q = this.talking ? null : this.target();
-    if (!this.active) { const C = this.on && CHAPTERS[this.ch], c = C && this.who(C.who), want = c && !this.game.schedule.inClass ? `<b>${C.sub}</b>找${c.name}說話` : ''; if (want !== this.idle) { this.idle = want; this.goalEl.innerHTML = want; this.goalEl.style.display = want ? 'block' : 'none'; } } else this.idle = null;
+    if (!this.active) { const C = this.on && CHAPTERS[this.ch], c = C && this.who(C.who), want = c && !this.game.schedule.inClass ? `<b>${tr(C.sub)}</b>找${c.name}說話` : ''; if (want !== this.idle) { this.idle = want; this.goalEl.innerHTML = want; this.goalEl.style.display = want ? 'block' : 'none'; } } else this.idle = null;
     if (!q) { m.style.display = 'none'; return; }
     const p = this.me.pos, v = V(q.x, q.y + 2.25, q.z), d = v.distanceTo(p); v.project(camera); const back = v.z > 1; let x = v.x * (back ? -1 : 1), y = back ? -0.75 : v.y; const k = Math.max(Math.abs(x) / 0.94, Math.abs(y) / 0.78, 1); x /= k; y /= k;
     const f = floorName(q), here = floorName(p); m.style.display = 'block'; m.style.left = `${(x * 0.5 + 0.5) * innerWidth}px`; const tag = k === 1 && !back && this.game.chars.find((c) => c.tagTop != null && c.pos.distanceTo(q) < 0.3), top = (-y * 0.5 + 0.5) * innerHeight; m.style.top = `${tag ? Math.max(40, Math.min(top, tag.tagTop - 2)) : top}px`;   // above the name, not on it
