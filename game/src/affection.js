@@ -2,13 +2,13 @@
 // the scenes are data (assets/story/scenes.json), written in tools/story-editor.html, so new ones need no code.
 const KEY = 'wufeng-love-v1', AUTO = new URLSearchParams(location.search).has('auto');
 export const LEVELS = [[85, '死黨'], [60, '好朋友'], [35, '朋友'], [15, '認識'], [0, '不熟']];
-// what each person likes: item ids from the shop (bread, chicken, bento, energy) and `can` from the vending machine
-const ITEMS = { bread: 5, chicken: 9, bento: 10, energy: 6, can: 4 };
+// what each person likes: item ids from the shop (bread, chicken, bento, energy), `can` from the vending machine, and eggroll / noodle / milktea from the breakfast shop
+const ITEMS = { bread: 5, chicken: 9, bento: 10, energy: 6, can: 4, eggroll: 8, noodle: 10, milktea: 7 };
 export const PEOPLE = {
-  tengfeng: { start: 12, love: ['bread'], like: ['can'], no: ['energy'] }, kaiyuan: { start: 12, love: ['chicken'], like: ['can', 'bread'], no: [] }, pinheng: { start: 8, love: ['energy'], like: ['bento'], no: ['chicken'] },
-  yuan: { start: 8, love: ['bread'], like: ['energy'], no: [] }, yingjie: { start: 5, love: ['bento'], like: ['bread'], no: ['energy'] }, ziqi: { start: 8, love: ['energy'], like: ['chicken'], no: ['bento'] },
-  weihong: { start: 8, love: ['can'], like: ['chicken'], no: [] }, meixin: { start: 8, love: ['can'], like: ['bread'], no: ['chicken'] }, wang: { start: 8, love: ['bento'], like: ['can'], no: [] },
-  s_wheel: { start: 0, love: ['chicken', 'bento'], like: ['bread', 'can'], no: [], talk: ['食加科最大的好處，就是作業可以吃', '今天實習課做的蛋塔，我替全班試吃', '我這台輪椅過彎很穩，不要小看我', '你們電子科是不是整天都在聞松香？'],
+  tengfeng: { start: 12, love: ['bread'], like: ['can'], no: ['energy'] }, kaiyuan: { start: 12, love: ['chicken', 'noodle'], like: ['can', 'bread', 'eggroll'], no: [] }, pinheng: { start: 8, love: ['energy'], like: ['bento'], no: ['chicken'] },
+  yuan: { start: 8, love: ['bread', 'milktea'], like: ['energy', 'eggroll'], no: [] }, yingjie: { start: 5, love: ['bento'], like: ['bread'], no: ['energy'] }, ziqi: { start: 8, love: ['energy'], like: ['chicken'], no: ['bento'] },
+  weihong: { start: 8, love: ['milktea'], like: ['can', 'noodle'], no: [] }, meixin: { start: 8, love: ['milktea', 'eggroll'], like: ['can', 'bread'], no: ['chicken'] }, wang: { start: 8, love: ['bento'], like: ['can'], no: [] },
+  s_wheel: { start: 0, love: ['chicken', 'bento', 'noodle'], like: ['bread', 'can', 'eggroll', 'milktea'], no: [], talk: ['食加科最大的好處，就是作業可以吃', '今天實習課做的蛋塔，我替全班試吃', '我這台輪椅過彎很穩，不要小看我', '你們電子科是不是整天都在聞松香？'],
     chats: [{ lines: [['', '喔，隔壁班的？我是食加三的，大家都叫我大福。'], ['me', '我是電子三甲的{me}。'], ['', '好，記住了。我記人很快，記菜單更快。']] }, { lines: [['me', '你都在四樓上課，很不方便吧？'], ['', '有電梯啊，學校給了我一張卡。'], ['', '倒是你們，每天爬四樓，辛苦了。']] }] },
 };
 const SAY = { love: ['哇，這個我最喜歡！你怎麼知道？', '真的要給我？太感動了吧', '你是不是偷偷打聽過？'], like: ['謝啦，剛好有點餓', '不錯欸，謝謝', '你人很好欸'], ok: ['謝謝', '喔，給我的？謝啦', '那我就不客氣了'], no: ['呃…謝謝，心意我收到了', '這個我比較不習慣，不過謝啦'], more: ['今天已經收你很多了', '你再送我就要胖了'] };

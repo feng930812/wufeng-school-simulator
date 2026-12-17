@@ -164,10 +164,10 @@ export class Story {
     }
   }
   // objective line + floating marker + minimap target
-  target() { if (!this.on) return null; if (this.aim) return this.aim(); return !this.active && this.next && !this.game.schedule.inClass ? this.who(this.next)?.pos || null : null; }
+  target() { if (!this.active && this.game.schedule.after) return this.game.night.stop; if (!this.on) return null; if (this.aim) return this.aim(); return !this.active && this.next && !this.game.schedule.inClass ? this.who(this.next)?.pos || null : null; }
   draw(camera) {
     const m = this.markEl, q = this.talking ? null : this.target();
-    if (!this.active) { const C = this.on && CHAPTERS[this.ch], c = C && this.who(C.who), want = c && !this.game.schedule.inClass ? `<b>${tr(C.sub)}</b>找${c.name}說話` : ''; if (want !== this.idle) { this.idle = want; this.goalEl.innerHTML = want; this.goalEl.style.display = want ? 'block' : 'none'; } } else this.idle = null;
+    if (!this.active) { const C = this.on && CHAPTERS[this.ch], c = C && this.who(C.who), S = this.game.schedule, want = S.after ? '<b>放學</b>走天橋到對面搭公車回家' : c && !S.inClass ? `<b>${tr(C.sub)}</b>找${c.name}說話` : ''; if (want !== this.idle) { this.idle = want; this.goalEl.innerHTML = want; this.goalEl.style.display = want ? 'block' : 'none'; } } else this.idle = null;
     if (!q) { m.style.display = 'none'; return; }
     const p = this.me.pos, v = V(q.x, q.y + 2.25, q.z), d = v.distanceTo(p); v.project(camera); const back = v.z > 1; let x = v.x * (back ? -1 : 1), y = back ? -0.75 : v.y; const k = Math.max(Math.abs(x) / 0.94, Math.abs(y) / 0.78, 1); x /= k; y /= k;
     const f = placeName(q), here = placeName(p); m.style.display = 'block'; m.style.left = `${(x * 0.5 + 0.5) * innerWidth}px`; const tag = k === 1 && !back && this.game.chars.find((c) => c.tagTop != null && c.pos.distanceTo(q) < 0.3), top = (-y * 0.5 + 0.5) * innerHeight; m.style.top = `${tag ? Math.max(40, Math.min(top, tag.tagTop - 2)) : top}px`;   // above the name, not on it

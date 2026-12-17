@@ -12,6 +12,7 @@ import { box } from './physics.js';
 import { buildGym } from './gym.js';
 import { buildQingfeng, STAIR_HOLE } from './qingfeng.js';
 import { buildXiangyang } from './xiangyang.js';
+import { buildStreet, ROAD } from './street.js';
 import { X, Z, GZ, BOUNDS, BUILDINGS, rectsOf, LAWNS, TREES, PALMS, TRACK, CIRCLE, FLOWER, PAVILION, SPORTS, HOOP_COURTS, DRIVE, AVENUE, PARKING, rng, mapCanvas } from './map.js';
 
 const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
@@ -79,10 +80,8 @@ export function buildCampus(scene, phys, mats, info) {
   flat(...AVENUE, M.pavers, 2);
   flat(...DRIVE, M.asphalt, 2); flat(-19, 10, 30.5, 38, M.asphalt, 2); flat(...PARKING, M.asphalt, 3);
   flat(7.4, 10.6, 17.4, 24.8, M.plaza, 3);                                           // corridor exit to avenue
-  flat(-100, 130, 47.5, 62, M.asphalt, 2); flat(9.5, 23.6, 43.5, 47.6, M.asphalt, 3); // road outside, gate apron
-  flat(-57, 113, GZ, 47.3, M.plaza, 1); flat(-100, 130, 47.3, 47.5, M.line, 3);
-  for (let x = -96; x < 126; x += 6) flat(x, x + 3, 54.6, 54.8, M.line, 3);
-  flat(-100, 130, 47.8, 47.95, M.yellow, 3);
+  flat(9.5, 23.6, 43.5, 47.6, M.asphalt, 3);                                            // gate apron; the road is in street.js
+  flat(-57, 113, GZ, 47.3, M.plaza, 1);
   // yard markings: green walkway 人行道 on the west and north sides, dashed centre line, speed limit
   flat(7.8, 10.4, 8.6, 43.8, M.green, 4); flat(7.8, 34, 8.2, 10.4, M.green, 4);
   flat(10.4, 10.55, 10.4, 43.8, M.yellow, 4); flat(10.4, 34, 10.4, 10.55, M.yellow, 4);
@@ -321,7 +320,7 @@ export function buildCampus(scene, phys, mats, info) {
   };
   for (let i = 0; i < BOUNDS.length - 1; i++) fence(...BOUNDS[i], ...BOUNDS[i + 1]);
   fence(-57, GZ, -2, GZ); fence(34, GZ, 112, GZ);
-  fence(-60, 63, 115, 63, false); fence(-60, GZ, -60, 63, false); fence(115, GZ, 115, 63, false);
+  const far = ROAD.far + 0.4; fence(-60, far, 138, far, false); fence(-60, GZ, -60, far, false); fence(138, GZ, 138, far, false); fence(112, GZ, 138, GZ, false);
   // traffic lights + green road sign outside the gate (校門.png)
   for (const [x, z] of [[-6, 48.6], [36, 48.6]]) {
     block(x - 0.1, x + 0.1, 0, 5.2, z - 0.1, z + 0.1, M.pole); block(x - 0.05, x + 0.05, 5.0, 5.1, z - 0.05, z + 3, M.pole, { collide: false });
@@ -330,6 +329,8 @@ export function buildCampus(scene, phys, mats, info) {
   }
   block(38.4, 38.55, 0, 4.4, 47.2, 47.35, M.pole); plane(0.8, 1.9, new THREE.MeshBasicMaterial({ map: signTex() }), V(38.48, 3.4, 47.38));
 
+  buildStreet({ add, block, plane, flat, label, M, std, ramp, gable: (x0, x1, top, zc, depth, rise) => gableRoof(scene, x0, x1, top, zc, depth, rise, M.roof) }, phys, info);
+  buildTrees(scene, phys, info.streetTrees);
   townhouses(add, block);
   mergeStatic(scene, added);
   outdoorProps(phys, scene, info);
@@ -556,7 +557,7 @@ function townhouses(add, block) {
       x += w;
     }
   };
-  row(-100, 132, 64, -1);                       // across the road from the gate, facing the school
+  row(-102, -26, 78, -1); row(118, 162, 78, -1);                       // across the road, on both sides of what street.js builds
   row(-105, 112, -175, 1);                      // north of the campus
   const win = cols.map((c) => std({ map: T.windowsTex(3, 3, { wall: c, frame: '#9aa0a4', glass: '#4d5a61' }), roughness: 0.85 }));
   let j = 0; const tower = (x, z) => { block(x, x + 12, 0, 9 + (j * 5 % 9), z, z + 11, win[j++ % 8], { collide: false }); };

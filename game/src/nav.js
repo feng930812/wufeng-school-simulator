@@ -127,7 +127,7 @@ export class Nav {
 }
 
 // campus-wide 1 m grid, rasterised once from the footprints of every static box a person would bump into
-const OX = -108, OZ = -170, OW = 224, OH = 236;
+const OX = -108, OZ = -170, OW = 248, OH = 250;
 class OutNav {
   constructor(statics) {
     const g = this.grid = new Uint8Array(OW * OH), pad = 0.5;

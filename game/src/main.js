@@ -15,6 +15,7 @@ import { Affection } from './affection.js';
 import { Elevator } from './elevator.js';
 import { Club, GangBrain, GANG, WheelBrain, makeWheelchair, tattoo, crop } from './neighbours.js';
 import { Night } from './night.js';
+import { Traffic, BUS } from './street.js';
 import { FACULTY, teachersOn } from './timetable.js';
 import { floors, inXY, on4F, inOurRoom, floorName } from './xiangyang.js';
 import { Story } from './story.js';
@@ -192,6 +193,8 @@ const MISSIONS = [
   { t: '撿兩樣道具並切換', $: 50, ok: () => S().swapped },
   { t: '到活動中心打一場羽球', $: 100, ok: () => (S().badminton || 0) >= 1 },
   { t: '羽球贏一場（志明、賴品橫或許武熊）', $: 200, ok: () => (S().badmintonWins || 0) >= 1 },
+  { t: '在側門旁的早餐店買早餐（早上）', $: 30, ok: () => (S().breakfast || 0) >= 1 },
+  { t: '走上校門外的天橋', $: 50, ok: () => S().bridge },
   { t: '送吃的給同學（拿著食物按聊天鍵）', $: 50, ok: () => (S().gifts || 0) >= 1 },
   { t: '跟一個人成為好朋友（好感度 60）', $: 200, ok: () => (S().friends || 0) >= 1 },
   { t: '從食加三的大福手上拿到電梯卡', $: 200, ok: () => S().card || game.love?.card },
@@ -358,7 +361,7 @@ function playerDown(by) {
 // thrown props hitting people
 // put the player somewhere (feet position), looking along `face`
 function teleport(at, face = 0) { const p = game.player, t = { x: at.x, y: at.y + 0.92, z: at.z }; p.body.setTranslation(t, true); p.body.setNextKinematicTranslation(t); p.vel.set(0, 0, 0); p.vy = 0; p.vis.set(0, 0, 0); p.facing = face; yaw = face + Math.PI; pitch = 0.2; p.sync(); camera.position.copy(p.pos).add(new THREE.Vector3(Math.sin(yaw) * 3, 2, Math.cos(yaw) * 3)); }
-game.teleport = teleport;
+game.teleport = teleport; game.setYaw = (y) => { yaw = y; game.player.facing = y + Math.PI; };
 game.takeItem = (pr) => { if (game.player.held === pr) game.player.held = null; pr.held = false; pr.stowed = false; game.phys.removeProp(pr); game.inv.sync(); };
 function thrownHits() {
   for (const prop of game.phys.props.values()) {
@@ -574,17 +577,26 @@ function nearVending(pos) {
   for (const pr of game.phys.props.values()) if (pos.y < 1 && pos.y > -1 && pr.kind === 'vending' && !pr.broken && pr.vendFront && Math.hypot(pr.vendFront.x - pos.x, pr.vendFront.z - pos.z) < 1.3) return pr;
   return null;
 }
+// the breakfast shop by the side gate: morning only
+const nearBreakfast = (pos) => Math.abs(pos.y) < 1 && Math.hypot(game.room.breakfast.x - pos.x, game.room.breakfast.z - pos.z) < 2.2, MENU = [{ id: 'eggroll', icon: '🥚', name: '起司蛋餅', price: 35, heal: 45 }, { id: 'noodle', icon: '🍝', name: '鐵板麵', price: 55, heal: 70 }, { id: 'milktea', icon: '🧋', name: '大冰奶', price: 25, heal: 20 }];
+async function breakfast() {
+  const S = game.story; if (S.talking || S.active && !S.roam) return; if (game.schedule.minutes > 660) { feed('🍳 早餐店十一點就收攤了，明天早上再來'); return; }
+  try {
+    const k = await S.choose('早餐店老闆', '早安！今天吃什麼？', [...MENU.map((m) => `${m.name}　$${m.price}`), '看看就好']), m = MENU[k]; if (!m) return;
+    if (game.money.have < m.price) { game.audio.deny(); feed('錢不夠'); return; } if (!give(m)) { feed('手上拿不下了'); return; } game.money.pay(m.price); game.score.breakfast = (game.score.breakfast || 0) + 1; feed(`${m.icon} 買了<b>${m.name}</b>，自己吃或帶去送同學`);
+  } catch { /* cancelled */ } finally { S.shot = null; }
+}
 const CAN = 20;                             // price of a drink from the machine
 const nearShop = (pos) => game.room.shop && Math.abs(game.room.shop.y - pos.y) < 1 && Math.hypot(game.room.shop.x - pos.x, game.room.shop.z - pos.z) < 1.7;
 // hand over something bought at the 合作社; false if it could not be taken
-const FOOD = { bread: [0.16, 0.07, 0.1, 0xb5713a], chicken: [0.2, 0.05, 0.15, 0xd09a4a], bento: [0.24, 0.07, 0.17, 0xe8dcc0], energy: [0.06, 0.13, 0.06, 0x2a5fd0] };
+const FOOD = { eggroll: [0.2, 0.05, 0.1, 0xf0cf6a], noodle: [0.2, 0.06, 0.2, 0x8a5a34], milktea: [0.08, 0.17, 0.08, 0xc99a6a], bread: [0.16, 0.07, 0.1, 0xb5713a], chicken: [0.2, 0.05, 0.15, 0xd09a4a], bento: [0.24, 0.07, 0.17, 0xe8dcc0], energy: [0.06, 0.13, 0.06, 0x2a5fd0] };
 function give(it) {
   const p = game.player, at = p.chest.addScaledVector(p.forward, 0.4); let pr;
   if (p.state !== 'free') return false;
   if (it.id === 'broom') pr = makeBroom(game.phys, at); else if (it.id === 'ball') pr = makeBall(game.phys, at); else if (it.id === 'racket') pr = makeRacket(game.phys, at, 1);
   else {
     const [w, h, d, col] = FOOD[it.id], g = new THREE.Group(); g.add(box(w, h, d, new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }), 0, 0, 0)); g.position.copy(at);
-    pr = game.phys.addProp(g, { mass: 0.3, kind: it.boost ? 'drink' : 'food', name: it.name, pickable: true, damage: 2, sleep: false }); pr.item = it.id; pr.heal = it.heal || 10; pr.boost = it.boost;
+    pr = game.phys.addProp(g, { mass: 0.3, kind: it.boost || it.id === 'milktea' ? 'drink' : 'food', name: it.name, pickable: true, damage: 2, sleep: false }); pr.item = it.id; pr.heal = it.heal || 10; pr.boost = it.boost;
   }
   pr.icon = it.icon;
   if (!game.inv.pick(pr)) { game.phys.removeProp(pr); return false; }
@@ -620,6 +632,7 @@ function interact() {
   if (p.state !== 'free') return;
   if (game.toilet.use() || game.night.use() || game.lift.use()) return;
   if (nearShop(p.pos)) { game.shop.toggle(true); return; }
+  if (nearBreakfast(p.pos)) { breakfast(); return; }
   if (p.held?.kind === 'drink' || p.held?.kind === 'food') { drink(p); return; }
   const vm = nearVending(p.pos);
   if (vm) {
@@ -880,6 +893,7 @@ function updateHud(dt = 0.016) {
   else if (['drink', 'food'].includes(p.held?.kind) && p.state === 'free') prompt = `${k('use', '撿')} ${p.held.kind === 'food' ? '吃' : '喝'}掉${p.held.name}`;
   else if (p.state === 'free' && nearPhoneBag(p.pos)) prompt = `${k('use', '撿')} ${game.hasPhone ? '把手機放回手機袋' : '拿手機'}`;
   else if (p.state === 'sit') prompt = (game.hasPhone ? `${k('use', '撿')} 偷滑手機${game.schedule?.inClass ? '（小心老師）' : ''}　` : '') + `${k('sit', '坐')} 站起來`;
+  else if (p.state === 'free' && nearBreakfast(p.pos)) prompt = `${k('use', '撿')} 買早餐`;
   else if (p.state === 'free' && nearVending(p.pos)) prompt = `${k('use', '撿')} 買飲料 $${CAN}（補血）`;
   else {
     const pr = p.state === 'free' ? game.nearestPickable(p.pos.addScaledVector(p.forward, 0.4), 1.1) : null, host = p.state === 'free' && matchHost();
@@ -990,7 +1004,7 @@ async function main() {
   }
   game.setBoard = game.room.setBoard;
   { const c = R.courts[4] || R.courts[0]; R.peSpot = new THREE.Vector3(c.cx, 0, c.cz); }
-  game.schedule = new Schedule(game); game.night = new Night(game, reportHtml); faculty(game.schedule.day);
+  game.schedule = new Schedule(game); game.night = new Night(game, reportHtml); game.traffic = new Traffic(game); faculty(game.schedule.day);
   game.setDayTime = game_setDayTime;
   // the player attacking someone (even a miss nearby) provokes them
   const pl = game.player;
@@ -1025,7 +1039,7 @@ game.newDay = () => {
     if (b.ch === game.shopLady) continue; b.mode = 'idle'; b.target = null; b.anger = 0; b.act = null; b.seatGoal = null; b.gym = b.keepGym ? b.gym : b.role ? null : b.gym; if (b.ch.state === 'ride') b.ch.dismount(); b.ch.poser.set(null);
     if (b.role) place(b.ch, b.seat.pos.clone().add(new THREE.Vector3(0.6, 0, 0))); else if (b instanceof LecturerBrain) { b.gym = null; place(b.ch, b.home); } else if (b instanceof TeacherBrain) { b.home = b.desk; b.roundT = 100; place(b.ch, b.desk); }
   }
-  const n = game.furniture.restock(); void n; faculty(game.schedule.day); if (p.state === 'ride') p.dismount(); p.standUp(true); p.poser.set(null); teleport(new THREE.Vector3(18, 0, 41), Math.PI); game.setBoard?.(null);
+  const n = game.furniture.restock(); void n; faculty(game.schedule.day); if (p.state === 'ride') p.dismount(); p.standUp(true); p.poser.set(null); teleport(BUS.morning.door, Math.PI); game.setBoard?.(null);
 };
 // a mark on the record without being dragged to the office
 game.punish = (why, pen = '警告一支') => { const S = game.score; S.record = [...(S.record || []), `${pen}：${why}`]; S.caught = (S.caught || 0) + 1; feed(`📄 學生獎懲通知：${why}，記 <b style="color:#ff6b5b">${pen}</b>`); };
@@ -1111,7 +1125,7 @@ function frame() {
   const p = game.player;
   const frozen = game.freeze || (AUTO && params.get('freeze') && gameT > parseFloat(params.get('freeze')));
   if (playing() && !frozen) for (let rep = SPEEDUP; rep > 0; rep--) {
-    gameT += dt; game.toilet.update(dt); game.stats.update(dt); game.club.update(dt);
+    gameT += dt; game.toilet.update(dt); game.stats.update(dt); game.club.update(dt); game.traffic.update(dt);
     const talking = game.story.talking || !!game.toilet.busy || game.night.busy, input = { move: talking ? new THREE.Vector3() : moveDir(), run: down('run') || !!touch?.run, face: yaw + Math.PI }; if (talking) mouseL = mouseR = false;
     const guarding = !p.match && (mouseR && !p.held || !!touch?.guard);
     if (goMount) { const mv = mountStep(dt, input.move); if (mv) input.move = mv; }
@@ -1147,7 +1161,7 @@ function frame() {
     {
       const p = game.player, q = p.pos, out = !inGym(q) && !inHall(q);
       lapCheck(q); if (inXY(q) && q.y > 3.3 && q.y < 4 && q.z < -14.4 && q.z > -32.7) game.score.hall = true;
-      if (inQF(q)) { const f = floorName(q), L = (game.score.floors ||= []); if (!L.includes(f)) L.push(f); }
+      if (q.y > 4 && q.z > 44.5) game.score.bridge = 1; if (inQF(q)) { const f = floorName(q), L = (game.score.floors ||= []); if (!L.includes(f)) L.push(f); }
       game.audio.engine(p.state === 'ride' ? p.ride?.kind : null, p.rideSpeed || 0);
       if (q.z > 41 && q.x > 8 && q.x < 24) game.score.gate = true;
       if (p.state === 'ride' && p.rideSpeed > 3) {

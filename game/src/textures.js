@@ -143,7 +143,7 @@ export function noiseTex(color = '#ffffff', amount = 18) {
 export function textLabel(text, { font = 'bold 40px "Microsoft JhengHei"', color = '#222', bg = null, w = 512, h = 128 } = {}) {
   return canvas(w, h, (g) => {
     if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
-    g.fillStyle = color; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2);
+    g.fillStyle = color; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2, w * 0.94);      // squeezed when too long
   });
 }
 

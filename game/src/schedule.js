@@ -5,7 +5,7 @@ import { ROOM } from './classroom.js';
 import { TIMES, PERIOD, DAYS, lessonAt, lessonsOn } from './timetable.js';
 
 const KEY = 'wufeng-day-v1', AUTO = new URLSearchParams(location.search).has('auto');
-const BREAK = 260, NOON = 330, MORNING = 150, CLASS = 150, HOME = 300;           // seconds (a lesson runs 4x faster while you sit)
+const BREAK = 260, NOON = 330, MORNING = 210, CLASS = 150, HOME = 300;           // seconds (a lesson runs 4x faster while you sit)
 const touch = () => document.body.classList.contains('touch'), hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 
 export class Schedule {
@@ -34,7 +34,7 @@ export class Schedule {
   playerSeated() { const p = this.game.player; return p.state === 'sit' && !!p.seat?.place; }
 
   update(dt) {
-    const g = this.game; if (g.night?.busy) return; const seated = this.playerSeated();
+    const g = this.game; if (g.night?.busy) dt = 0; const seated = this.playerSeated();
     if (this.inClass && seated) this.sat += dt;
     if (!this.hold && !(this.mode === 'asked' && g.story.talking)) this.left -= dt * (this.inClass && seated ? 4 : 1);
     if ((this.dayT = (this.dayT || 0) - dt) <= 0) { this.dayT = 1; g.setDayTime?.(Math.min(1.12, Math.max(0, (this.minutes - 450) / 600) * 1.12)); }

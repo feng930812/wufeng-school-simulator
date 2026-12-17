@@ -4,17 +4,21 @@ import { keyName } from './settings.js';
 import { isTouch } from './touch.js';
 import { inQF } from './qingfeng.js';
 import { ROOM } from './classroom.js';
+import { BUS } from './street.js';
 
 const Y = ROOM.Y, V = (x, y, z) => new THREE.Vector3(x, y, z), key = (a, t) => (isTouch ? `「${t}」` : keyName(a));
 
 // ================================================================ 序章 遲到的第一天
 async function c0() {
-  const g = this.game, R = g.room, p = this.me, S = g.schedule, tf = this.who('tengfeng'); p.standUp(true); g.teleport(V(18, 0, 41), Math.PI); S.over = { name: '班會', by: 'weiying', topic: '歡迎新同學' }; S.phase = 'class'; S.left = S.full = 150; S.lesson = 0; S.sat = 0; S.mode = null; g.setBoard?.('班會：歡迎新同學');
+  const g = this.game, R = g.room, p = this.me, S = g.schedule, tf = this.who('tengfeng'); p.standUp(true); g.teleport(BUS.morning.door, Math.PI); S.over = { name: '班會', by: 'weiying', topic: '歡迎新同學' }; S.phase = 'class'; S.left = S.full = 150; S.lesson = 0; S.sat = 0; S.mode = null; g.setBoard?.('班會：歡迎新同學');
   for (const b of g.brains) { if (b.ch !== tf) b.classTime?.(true); if (b.role && b.ch !== tf) this.place(b.ch, b.seat.pos.x + 0.6, b.seat.pos.z, Y); }
   this.place(tf, 14.6, 42.5); this.place(this.who('weiying'), 0.6, -4.5, Y + 0.12); { const b = this.brain('jiaoguan'); this.place(b.ch, R.officer.x, R.officer.z); b.home = b.desk; b.roundT = 999; }
-  this.cmd('tengfeng', { go: () => p.pos.clone().add(V(-1.1, 0, -0.7)), near: 0.5, face: () => p.pos });
+  this.cmd('tengfeng', { go: V(16.5, 0, 43), near: 0.5, face: () => p.pos });
   await this.title(0, '高三開學第一天。\n你轉學到霧峰農工，然後——睡過頭了。');
-  await this.say('me', '……八點十二分。鐘早就敲完了，校門口一個人都沒有。'); await this.say('tengfeng', '欸，你也遲到？'); await this.say('tengfeng', '沒看過你耶。轉學生？');
+  g.night.busy = true; try { await g.night.arrive(); } finally { g.night.busy = false; } await this.guard(Promise.resolve());
+  await this.say('me', '……八點十二分。鐘早就敲完了，站牌旁邊一個人都沒有。');
+  this.goal('沿著人行道走到校門口', V(19, 0, 43.5)); await this.until(() => Math.hypot(p.pos.x - 18, p.pos.z - 44) < 5.5); this.goal(''); this.cmd('tengfeng', { go: () => p.pos.clone().add(V(-1.1, 0, -0.7)), near: 0.5, face: () => p.pos });
+  await this.say('tengfeng', '欸，你也遲到？'); await this.say('tengfeng', '沒看過你耶。轉學生？');
   const k = await this.choose('me', '……', ['對，今天第一天', '我只是睡過頭', '你不也遲到了']); await this.say('tengfeng', ['第一天就遲到，有前途。我叫游騰楓，跟你同班。', '懂。我也是，昨天看小說看到三點。我是游騰楓。', '我這不叫遲到，是被劇情耽誤。我叫游騰楓。'][k]);
   await this.say('me', '我叫{me}。'); await this.say('tengfeng', '{me}，聽好：遲到不能直接進教室，要先去學務處找教官打卡。'); await this.say('tengfeng', '學務處在晴峰樓一樓，椰林大道一直走到底。跟我來，走快一點還來得及聽到點名。');
   this.cmd('tengfeng', { go: V(24.4, 0, -54.6), near: 0.8, run: true, wait: 9, call: ['快一點啦！', '這邊，直走', '再慢教官要出來抓人了'] }); g.feed(isTouch ? '搖桿推到底＝跑步' : `按住 ${keyName('run')} 跑步`);

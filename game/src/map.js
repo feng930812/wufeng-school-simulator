@@ -99,7 +99,7 @@ export function mapCanvas(k = 7) {
   R([A.x0, A.x1, A.z0, A.z1], '#8a9a78');
   g.fillStyle = C.base; g.beginPath(); BOUNDS.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.closePath(); g.fill();
   g.strokeStyle = '#8c3a2e'; g.lineWidth = 0.7; g.stroke();
-  R([A.x0, A.x1, 47.5, 62], C.road); R([15.5, 23.6, 43, 48], C.road);
+  R([A.x0, A.x1, 47.5, 71.5], C.road); R([70.6, 73.4, 44.8, 75.2], '#f2f2ec'); R([59.8, 70.6, 44.9, 46.4], '#a0624f'); R([73.4, 84.2, 73.4, 75], '#a0624f'); R([120, 133, 36, 46], '#e98ba2'); R([98, 116, 78, 92], '#b8352c'); R([15.5, 23.6, 43, 48], C.road);
   for (const l of LAWNS) R(l, C.lawn);
   R(AVENUE, '#bda894'); R(DRIVE, C.road); R(PARKING, C.road);
   const T = TRACK, oval = (r, col) => { g.fillStyle = col; g.beginPath(); g.arc(T.cx, T.cz - T.half, r, Math.PI, 0); g.arc(T.cx, T.cz + T.half, r, 0, Math.PI); g.closePath(); g.fill(); };
