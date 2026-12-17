@@ -428,15 +428,17 @@ export class TeacherBrain extends Brain {
     const input = { move: new THREE.Vector3(), run: false };
     this.t -= dt; this.thinkT -= dt;
     if (ch.state === 'down') { if (ch.downT > 20) { ch.revive(1); this.mode = 'idle'; } ch.update(dt, input); return; }
-    if (this.cmd) { this.command(dt, input); ch.update(dt, input); return; }
-    const p = g.player;
-    if ((g.stars() >= 2 || (this.mode === 'fight' && g.stars() >= 1)) && p.alive) {
+    // a story command does not stop him from fighting back; only a story dialogue does, because the player cannot move then
+    const p = g.player, hold = g.story?.active && g.story.talking;
+    if (hold) ch.guard(false);
+    if (!hold && (g.stars() >= 2 || (this.mode === 'fight' && g.stars() >= 1)) && p.alive) {
       if (this.mode !== 'fight') { this.mode = 'fight'; this.target = p; g.speech(ch, ['那邊那個！給我站住！', '誰在教室打架！', '通通不要動！'][Math.random() * 3 | 0]); g.feed('<b style="color:#ff8080">王教官來了！</b>'); g.audio.whistle?.(); }
       this.target = p; this.cool = 99;
       this.fight(dt, input);
       if (input.move.lengthSq() > 0) input.run = true;
     } else {
-      if (this.mode === 'fight') { this.mode = 'idle'; ch.guard(false); g.speech(ch, '下次再讓我看到…'); }
+      if (this.mode === 'fight' && !hold) { this.mode = 'idle'; ch.guard(false); g.speech(ch, '下次再讓我看到…'); }
+      if (this.cmd) { this.command(dt, input); ch.update(dt, input); return; }
       if ((this.roundT -= dt) < 0) { this.home = this.home === this.desk ? pickOf([new THREE.Vector3(5.7, 0, -9), new THREE.Vector3(18, 0, 30), new THREE.Vector3(18, 0, -20)]) : this.desk; this.roundT = this.home === this.desk ? 120 : 70; }
       const d = this.home.clone().sub(ch.pos); d.y = 0;
       if (d.length() > 0.7) { input.move.copy(this.towards(this.home, dt)).multiplyScalar(0.8); this.unstick(dt); } else if (p.pos.distanceTo(ch.pos) < 4) this.turn(p.pos, dt, 3);
