@@ -8,6 +8,7 @@ export { RAPIER };
 // furniture (desks, chairs) has its own bit: somebody strolling past (G_STROLL) must not shove it
 export const G_FURN = (64 << 16) | 0xffff, G_STROLL = (4 << 16) | (0xffff & ~64);
 export const G_RAY = (1 << 16) | 0xffff;                    // ray casts: everything except what is being held and the barriers that only stop people
+export const CAM_ONLY = (128 << 16) | 128, G_CAM = (129 << 16) | 0xffff;          // scenery that stops the camera but nobody's feet; what the camera asks for
 export const groupOf = (prop) => (prop.furn ? G_FURN : G_PROP);
 export const G_PROP = (2 << 16) | 0xffff, G_CHAR = (4 << 16) | 0xffff, G_GHOST = (8 << 16) | 1, G_DEBRIS = (16 << 16) | 1, G_HELD = (32 << 16) | 0, G_THROWN = (2 << 16) | (0xffff & ~4);
 

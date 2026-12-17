@@ -131,6 +131,7 @@ export class PauseMenu {
   viewPane(s) {
     this.slider(s, isTouch ? '視角靈敏度' : '滑鼠靈敏度', 'sens');
     this.choice(s, '上下反轉', 'invertY', [[false, '關'], [true, '開']]);
+    this.choice(s, '被打時畫面晃動', 'shake', [[true, '開'], [false, '關']]);
     this.choice(s, '操作提示', 'hints', [[true, '顯示'], [false, '隱藏']]);
     this.choice(s, '畫質', 'quality', [['high', '高'], ['mid', '中'], ['low', '低（較順）']]);
   }

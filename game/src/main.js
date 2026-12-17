@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Physics, RAPIER, box, G_RAY } from './physics.js';
+import { Physics, RAPIER, box, G_RAY, G_CAM } from './physics.js';
 import { buildClassroom, makeBroom, makeBall, ROOM } from './classroom.js';
 import { Character, loadGLB } from './character.js';
 import { Brain, TeacherBrain, LecturerBrain, say, setVoices } from './ai.js';
@@ -112,15 +112,16 @@ class Fx {
       scene.add(m); this.parts.push({ m, v, life, t: 0, grav });
     }
   }
-  hit(pos, blocked, heavy = false) {
+  // mine: the player gave or took this hit. Other people's fights must not shake the picture or slow the game down
+  hit(pos, blocked, heavy = false, mine = 0) {
     this.burst(pos, blocked ? 0x9fd8ff : 0xffe28a, blocked ? 8 : 12, heavy ? 4 : 2.5, 0.035, 0.35, 2);
     // flash ring
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 20), new THREE.MeshBasicMaterial({ color: blocked ? 0x9fd8ff : 0xfff2c0, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthTest: false }));
     ring.position.copy(pos); ring.lookAt(camera.position); scene.add(ring);
     this.parts.push({ m: ring, v: new THREE.Vector3(), life: 0.14, t: 0, grav: 0, grow: heavy ? 14 : 8 });
-    this.shake = Math.max(this.shake, blocked ? 0.05 : heavy ? 0.22 : 0.12);
-    game.audio[blocked ? 'block' : heavy ? 'heavy' : 'punch']();
-    if (!blocked) hitStop = heavy ? 0.09 : 0.05;
+    this.shake = Math.max(this.shake, (blocked ? 0.05 : heavy ? 0.2 : 0.1) * mine);
+    if (mine || pos.distanceTo(camera.position) < 15) game.audio[blocked ? 'block' : heavy ? 'heavy' : 'punch']();
+    if (!blocked && mine) hitStop = heavy ? 0.09 : 0.05;
   }
   update(dt) {
     for (let i = this.parts.length - 1; i >= 0; i--) {
@@ -314,7 +315,7 @@ game.resolveAttack = (att) => {
   const center = att.chest.addScaledVector(f, held ? 0.9 : 0.6);
   const strength = held ? 50 : 32;
   const hits = game.phys.blast(center, held ? 0.55 : 0.4, f, strength, (col) => col.userData?.char === att || (held && col.parent() === held.body));
-  if (hits.length && !any) { game.audio.thud(); game.fx.shake = Math.max(game.fx.shake, 0.05); }
+  if (hits.length && !any) { if (att.isPlayer || att.pos.distanceTo(camera.position) < 12) game.audio.thud(); if (att.isPlayer) game.fx.shake = Math.max(game.fx.shake, 0.03); }
   if (held) { held.hp -= any || hits.length ? 1 : 0; if (held.breakable && held.hp <= 0) { const p = held; att.drop(); game.phys.breakProp(p, f); } }
   if (!any && !hits.length) game.audio.whoosh();
 };
@@ -671,7 +672,6 @@ function talk() {
 }
 
 // ---------------------------------------------------------------- camera
-const camRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 let rideZoom = 0, lastLookT = 0, aimK = 0, shadowR = 12;
 const _lp = new THREE.Vector3();
 const inGym = (q) => q.y > -1 &&  q.x > GYM[0] && q.x < GYM[1] && q.z > GYM[2] && q.z < GYM[3];
@@ -688,6 +688,15 @@ function talkShot(dt) {
   const look = t.clone(), dir = from.clone().sub(t), L = dir.length(); look.y -= 0.17; dir.normalize(); const hit = game.rayStatic(t, dir, L + 0.15); if (hit) from.copy(t).addScaledVector(dir, Math.max(0.45, hit.timeOfImpact - 0.15));
   if (!shotK) { _cp.copy(camera.position); _cl.copy(look); } else if (S.who !== shotWho || _cp.distanceTo(from) > 2.5) { _cp.copy(from); _cl.copy(look); }
   shotK = 1; shotWho = S.who; _cp.lerp(from, Math.min(1, dt * 6)); _cl.lerp(look, Math.min(1, dt * 8)); camera.position.copy(_cp); camera.lookAt(_cl); talkLight.position.copy(_cp).addScaledVector(right, -0.5); talkLight.position.y += 0.35; return true;
+}
+game.stepCam = (dt) => updateCamera(dt);               // for tests
+const camBall = new RAPIER.Ball(0.2); let camAt = null, camD = 3.2;
+// how far the camera can go from a point: stopped by walls, scenery and heavy things, not by posts and tree trunks (they would make it jump in and out)
+function camCast(from, dir, dist) {
+  const hit = game.phys.world.castShape(from, { x: 0, y: 0, z: 0, w: 1 }, dir, camBall, 0, dist, false, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, G_CAM, undefined, undefined, (col) => {
+    const b = col.parent(); if (b) return b.isDynamic() && b.mass() > 20; const h = col.halfExtents?.(); return h ? h.x > 0.2 || h.z > 0.2 : !(col.radius?.() < 0.35);
+  });
+  return hit ? Math.max(0, hit.time_of_impact ?? hit.timeOfImpact ?? hit.toi) : dist;
 }
 function updateCamera(dt) {
   const p = game.player;
@@ -717,7 +726,6 @@ function updateCamera(dt) {
   aimK += ((aiming() ? 1 : 0) - aimK) * Math.min(1, dt * 10);
   const back = new THREE.Vector3(Math.sin(vy) * Math.cos(pitch), Math.sin(pitch), Math.cos(vy) * Math.cos(pitch));
   const right = new THREE.Vector3(Math.cos(vy), 0, -Math.sin(vy));
-  focus.addScaledVector(right, 0.35 + aimK * 0.3);
   // riding: pull back with speed and swing round behind the vehicle unless the player is steering the camera
   const riding = p.state === 'ride';
   rideZoom += ((riding ? 1.4 + p.rideSpeed * 0.12 : 0) - rideZoom) * Math.min(1, dt * 2);
@@ -726,15 +734,15 @@ function updateCamera(dt) {
     yaw += d * Math.min(1, dt * 1.6);
   }
   let dist = camDist + rideZoom + (p.match ? 1.6 : 0); dist += (Math.min(dist, 1.7) - dist) * aimK;
-  camRay.origin = focus; camRay.dir = back;
-  const hit = game.phys.world.castRay(camRay, dist, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, G_RAY, undefined, undefined,
-    (col) => { const b = col.parent(); return !b || (b.isDynamic() && b.mass() > 20); });   // walls + big furniture block the camera
-  if (hit) dist = Math.max(0.4, hit.timeOfImpact - 0.15);
-  const want = focus.clone().addScaledVector(back, dist);
-  camera.position.lerp(want, 1 - Math.pow(0.0001, dt));
-  if (camera.position.distanceTo(want) > 2) camera.position.copy(want);
-  camera.lookAt(focus);
-  if (game.fx.shake > 0.002) camera.position.add(new THREE.Vector3((Math.random() - .5), (Math.random() - .5), (Math.random() - .5)).multiplyScalar(game.fx.shake));
+  // The camera keeps its own smoothed anchor and looks along (yaw, pitch) only: walking, stairs and bumps never turn the picture.
+  // Every move is a ball cast, starting at the head (which is never inside a wall), so the view cannot end up behind a wall or cut into its surface.
+  if (!camAt || camAt.distanceToSquared(focus) > 4) { camAt = focus.clone(); camD = dist; }
+  const kx = 1 - Math.exp(-dt * 16), ky = 1 - Math.exp(-dt * 9); camAt.x += (focus.x - camAt.x) * kx; camAt.z += (focus.z - camAt.z) * kx; camAt.y += (focus.y - camAt.y) * ky;
+  const at = camAt.clone().addScaledVector(right, 0.35 + aimK * 0.3).sub(focus), L = at.length(); if (L > 0.001) { at.divideScalar(L); at.multiplyScalar(camCast(focus, at, L)); } at.add(focus);
+  const free = camCast(at, back, dist); camD = free < camD ? free : camD + (free - camD) * (1 - Math.exp(-dt * 5));        // in at once, out again gently
+  camera.position.copy(at).addScaledVector(back, camD); camera.lookAt(camera.position.x - back.x, camera.position.y - back.y, camera.position.z - back.z);
+  if (camD < 0.75) p.model.visible = false;                                                                            // backed into a corner: do not look through the player's head
+  if (settings.shake && game.fx.shake > 0.002) camera.position.add(new THREE.Vector3((Math.random() - .5), (Math.random() - .5), (Math.random() - .5)).multiplyScalar(game.fx.shake));
 }
 
 // ---------------------------------------------------------------- HUD
@@ -1176,7 +1184,7 @@ function frame() {
             c.takeHit(dmg, dir, p, true);
             if (c.alive && p.rideSpeed > 6 && c.state !== 'down') c.knockDown(dir);
             if (!c.alive) { game.loot(c); game.score.ko++; feed(`你騎車把 <b>${c.name}</b> 撞趴了！`); game.audio.ko(); }
-            game.fx.hit(c.chest, false); game.audio.heavy(); game.fx.shake = Math.max(game.fx.shake, 0.25);
+            game.fx.hit(c.chest, false, false, 0.5); game.audio.heavy(); game.fx.shake = Math.max(game.fx.shake, 0.2);
             game.score.dmg += dmg; game.score.rammed = (game.score.rammed || 0) + 1;
             game.addHeat(c.staff ? 30 : 14);
             game.brains.find((b) => b.ch === c)?.provoke?.(p, 60);
@@ -1189,7 +1197,7 @@ function frame() {
       if (p.grounded !== false && hs > 0.5 && p.state !== 'sit') { stepAcc += hs * dt; if (stepAcc > (hs > 3 ? 1.15 : 0.75)) { stepAcc = 0; game.audio.step(out); } }
       ambT -= dt; if (ambT <= 0) { ambT = 1; game.audio.setAmbience(out, !out && !game.schedule.inClass); }
     }
-    game.phys.step(dt);
+    game.phys.step(dt); if (p.state !== 'ride' && p.state !== 'sit') p.sync();        // draw the player where the camera sees them, not one step behind
     game.nav.update(dt);
     thrownHits();
     for (const f of game.room.fans) f.rotation.y += dt * 9;

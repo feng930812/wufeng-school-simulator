@@ -12,7 +12,7 @@ export const ACTIONS = [
   ['map', '大地圖', 'KeyM', '畫面'], ['cam', '切換鏡頭遠近', 'KeyV', '畫面'], ['look', '看後面（按住）', 'KeyC', '畫面'], ['report', '成績單', 'KeyJ', '畫面'], ['skip', '跳過劇情對話（按住＝跳過整章）', 'KeyK', '畫面'],
 ];
 const DEF_KEYS = Object.fromEntries(ACTIONS.map(([id, , code]) => [id, code]));
-const DEF = { master: 80, music: 45, sfx: 80, voice: 100, sens: 50, invertY: false, quality: 'high', hints: true };
+const DEF = { master: 80, music: 45, sfx: 80, voice: 100, sens: 50, invertY: false, shake: true, quality: 'high', hints: true };
 
 export const settings = { ...DEF, keys: { ...DEF_KEYS } };
 if (!AUTO) try {

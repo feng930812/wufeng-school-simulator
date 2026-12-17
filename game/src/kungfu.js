@@ -59,7 +59,7 @@ class Dragon {
       this.hit = true; const d = this.dir.clone().setY(0).normalize(), by = this.owner; c.invuln = 0; c.guard?.(false);
       c.takeHit(c.isPlayer ? 48 : 60, d, by, true); c.knock.copy(d).multiplyScalar(15); c.vy = 3.2;
       if (!c.alive) { c.knock.copy(d).multiplyScalar(17); if (c.isPlayer) { this.game.score.palmed = (this.game.score.palmed || 0) + 1; this.game.playerDown(by); } }
-      this.game.fx.burst(this.p, 0xffc23a, 34, 6, 0.06, 0.8); this.game.fx.shake = 0.5; this.game.audio.boom?.(); break;
+      this.game.fx.burst(this.p, 0xffc23a, 34, 6, 0.06, 0.8); if (c.isPlayer || by?.isPlayer) this.game.fx.shake = c.isPlayer ? 0.4 : 0.2; this.game.audio.boom?.(); break;
     }
     for (const g2 of this.game.phys.glass.values()) if (!g2.broken && g2.mesh.position.distanceTo(this.p) < 0.5) this.game.phys.shatterGlass(g2, this.dir);
     if (this.t > 0.2 && !this.kicked && this.t > (this.last || 0)) { this.last = this.t + 0.12; this.game.phys.blast(this.p, 0.6, this.dir, 44, (col) => !!col.userData?.char); }

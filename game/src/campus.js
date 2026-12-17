@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as T from './textures.js';
-import { box } from './physics.js';
+import { box, CAM_ONLY } from './physics.js';
 import { buildGym } from './gym.js';
 import { buildQingfeng, STAIR_HOLE } from './qingfeng.js';
 import { buildXiangyang } from './xiangyang.js';
@@ -37,6 +37,7 @@ export function buildCampus(scene, phys, mats, info) {
     const uv = g.attributes.uv, dim = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
     for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) uv.setXY(f * 4 + k, uv.getX(f * 4 + k) * dim[f][0] / m, uv.getY(f * 4 + k) * dim[f][1] / m);
   }
+  const scenery = [];
   // solid box: mesh + static collider
   function block(x0, x1, y0, y1, z0, z1, mat, { collide = true, shadow = true } = {}) {
     const w = x1 - x0, h = y1 - y0, d = z1 - z0;
@@ -44,7 +45,7 @@ export function buildCampus(scene, phys, mats, info) {
     const m = add(new THREE.Mesh(geo, mat));
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     m.castShadow = shadow; m.receiveShadow = true;
-    if (collide) phys.addStaticBox(w / 2, h / 2, d / 2, m.position);
+    if (collide) phys.addStaticBox(w / 2, h / 2, d / 2, m.position); else if ([w, h, d].sort((a, b) => b - a)[1] >= 0.6) scenery.push([m, w, h, d]);
     return m;
   }
   function plane(w, h, mat, pos, rotY = 0, rotX = 0) {
@@ -332,6 +333,7 @@ export function buildCampus(scene, phys, mats, info) {
   buildStreet({ add, block, plane, flat, label, M, std, ramp, gable: (x0, x1, top, zc, depth, rise) => gableRoof(scene, x0, x1, top, zc, depth, rise, M.roof) }, phys, info);
   buildTrees(scene, phys, info.streetTrees);
   townhouses(add, block);
+  for (const [m, w, h, d] of scenery) phys.addStaticQuat(w / 2, h / 2, d / 2, m.position, m.quaternion).setCollisionGroups(CAM_ONLY);      // the camera must not fly through balconies, roofs and the houses across the road
   mergeStatic(scene, added);
   outdoorProps(phys, scene, info);
   mountains(scene);

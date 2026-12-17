@@ -199,13 +199,14 @@ export class Character {
     if (this.state === 'ride') { const sp = this.rideSpeed; this.dismount(); if (sp > 4) heavy = true; }
     const fdir = this.forward;
     const blocked = this.state === 'guard' && fdir.dot(dir) < -0.3 && this.stamina > 5;
+    const mine = this.isPlayer ? 1 : from?.isPlayer ? 0.35 : 0; 
     if (blocked) {
       this.stamina -= dmg * 1.2; dmg *= 0.15;
       this.knock.copy(dir).multiplyScalar(heavy ? 3 : 1.5);
-      this.game.fx.hit(this.chest.add(fdir.multiplyScalar(0.3)), true);
+      this.game.fx.hit(this.chest.add(fdir.multiplyScalar(0.3)), true, false, mine);
     } else {
       this.knock.copy(dir).multiplyScalar(heavy ? 6 : 3);
-      this.game.fx.hit(this.chest, false, heavy);
+      this.game.fx.hit(this.chest, false, heavy, mine);
     }
     this.hp = Math.max(0, this.hp - dmg);
     this.game.testLog?.(`${from?.name}->${this.name} dmg ${dmg.toFixed(1)} hp ${this.hp.toFixed(0)} ${blocked ? 'BLOCK' : ''}`);

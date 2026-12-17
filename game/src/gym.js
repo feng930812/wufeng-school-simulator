@@ -18,7 +18,7 @@ export function buildGym({ add, block, plane, flat, M, std }, phys, info) {
     wall(x1 - t, x1, y0, y1, z0, z1); wall(x0 + t, x1 - t, y0, y1, z1 - t, z1);
   }
   // white columns outside + window strips on both faces of the long walls
-  for (let x = x0 + 2.4; x < x1; x += 5.7) for (const z of [z0 - 0.2, z1 + 0.2]) if (!(z < 20 && x > nx0 - 0.6 && x < nx1 + 0.6)) block(x - 0.3, x + 0.3, 0, 7.4, z - 0.2, z + 0.2, white, { collide: false });
+  for (let x = x0 + 2.4; x < x1; x += 5.7) for (const z of [z0 - 0.2, z1 + 0.2]) if (!(z < 20 && x > nx0 - 0.6 && x < nx1 + 0.6)) block(x - 0.3, x + 0.3, 0, 7.4, z - 0.2, z + 0.2, white);
   const win = std({ map: T.windowsTex(12, 1, { frame: '#e9e9e4', glass: '#9fc3d4' }), transparent: true, roughness: 0.4 });
   const winIn = new THREE.MeshBasicMaterial({ map: T.windowsTex(12, 1, { frame: '#f4f4f0', glass: '#dff0f8' }), transparent: true });
   const W = x1 - x0 - 1, cx = (x0 + x1) / 2;
