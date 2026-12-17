@@ -113,7 +113,7 @@ export function tvScreen() {
     const grd = g.createLinearGradient(0, 0, w, h); grd.addColorStop(0, '#1b3d6e'); grd.addColorStop(1, '#0b1a33');
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
     g.fillStyle = '#fff'; g.font = 'bold 34px "Microsoft JhengHei"'; g.fillText('校園廣播', 24, 60);
-    g.font = '22px "Microsoft JhengHei"'; g.fillText('本週整潔比賽：第一名 三年忠班', 24, 120); g.fillText('請同學下課勿在走廊奔跑', 24, 160);
+    g.font = '22px "Microsoft JhengHei"'; g.fillText('本週整潔比賽：第一名 電子三甲', 24, 120); g.fillText('請同學下課勿在走廊奔跑', 24, 160);
     g.fillStyle = '#ffcc33'; g.fillRect(0, h - 36, w, 36); g.fillStyle = '#222'; g.fillText('霧峰農工 WUFENG VOCATIONAL HIGH SCHOOL', 16, h - 11);
   });
 }

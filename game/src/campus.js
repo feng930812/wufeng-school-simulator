@@ -3,7 +3,7 @@
 //   地圖/從操場看晴峰樓.jpg                -> 晴峰樓 north face (white tiles, zig-zag stairs, 誠毅勤樸, rostrum), running track
 //   校門*.png, 椰林大道*.png, 向陽樓側面*.png -> gate details, palm avenue, the big steps up to 向陽樓 2F
 // Hand-built: 向陽樓, 勵志樓, 晴峰樓, 活動中心 (gym.js, walk-in). Everything else is a labelled basic block for now.
-// The classroom (classroom.js) is on the ground floor of 向陽樓, at the world origin.
+// The classroom (classroom.js) is on 4F of 向陽樓, above the world origin.
 // Axes: -Z = north (blackboard side), +X = east. Gate at the south end (z = GZ).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,6 +11,7 @@ import * as T from './textures.js';
 import { box } from './physics.js';
 import { buildGym } from './gym.js';
 import { buildQingfeng, STAIR_HOLE } from './qingfeng.js';
+import { buildXiangyang } from './xiangyang.js';
 import { X, Z, GZ, BOUNDS, BUILDINGS, rectsOf, LAWNS, TREES, PALMS, TRACK, CIRCLE, FLOWER, PAVILION, SPORTS, HOOP_COURTS, DRIVE, AVENUE, PARKING, rng, mapCanvas } from './map.js';
 
 const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
@@ -77,7 +78,7 @@ export function buildCampus(scene, phys, mats, info) {
   for (const [a, b, c, d] of LAWNS) flat(a, b, c, Math.min(d, GZ - 0.3), M.grass, 2);
   flat(...AVENUE, M.pavers, 2);
   flat(...DRIVE, M.asphalt, 2); flat(-19, 10, 30.5, 38, M.asphalt, 2); flat(...PARKING, M.asphalt, 3);
-  flat(7.4, 10.6, 8.2, 14.3, M.plaza, 3);                                            // corridor exit to avenue
+  flat(7.4, 10.6, 17.4, 24.8, M.plaza, 3);                                           // corridor exit to avenue
   flat(-100, 130, 47.5, 62, M.asphalt, 2); flat(9.5, 23.6, 43.5, 47.6, M.asphalt, 3); // road outside, gate apron
   flat(-57, 113, GZ, 47.3, M.plaza, 1); flat(-100, 130, 47.3, 47.5, M.line, 3);
   for (let x = -96; x < 126; x += 6) flat(x, x + 3, 54.6, 54.8, M.line, 3);
@@ -116,47 +117,7 @@ export function buildCampus(scene, phys, mats, info) {
     phys.statics.push({ hx: run / 2, hy: 1, hz: (z1 - z0) / 2, x: (x0 + x1) / 2, y: 1, z: (z0 + z1) / 2, rot: 0 });     // NPCs walk around it
   }
 
-  // ------------------------------------------------------------ 02 向陽樓
-  {
-    const H = 3.2, TOP = 18.2, N = -32.7, S = 14.2, HALL = -14.4, wx = -4.8, ex = 7.45;
-    block(wx, 4.6, 0, H + 0.2, -14.2, -5.7, M.concrete); block(wx, 4.6, 0, H + 0.2, 5.7, S, M.concrete);       // rooms beside ours
-    block(wx, ex, 0, FL, N, HALL, M.concrete);                                                               // ground floor under the 2F hall
-    block(wx, 4.75, H + 0.2, TOP, HALL, S, M.concrete);                                                       // upper rooms, south part
-    // north part: open 2F hall at the top of the big steps (walk up!), rooms above
-    block(wx, wx + 0.25, FL, FL * 2, N, HALL, M.concrete); block(wx, ex, FL, FL * 2, N, N + 0.25, M.concrete);
-    block(-1.2, 1.2, FL, FL * 2 - 0.2, -25.2, -21.8, M.concrete);
-    label('向陽大廳', 2.2, 0.55, V(1.23, FL + 2.5, -23.5), Math.PI / 2, { color: '#d8c07a' });
-    for (let z = -30; z < -15; z += 4.5) block(3.2, 3.6, FL, FL * 2, z - .2, z + .2, M.col);
-    block(wx, 4.75, FL * 2 - 0.2, TOP, N, HALL, M.concrete);
-    facade('w', [wx, 4.75, N, S], H + 0.2, TOP - 0.4, 'conc');
-    facade('e', [wx, 4.75, HALL, S], H + 0.4, TOP - 0.4, 'concE'); facade('e', [wx, 4.75, N, HALL], FL * 2, TOP - 0.4, 'concE');
-    facade('w', [wx, 4.6, N, -6], 0.4, 3.2, 'conc'); facade('w', [wx, 4.6, 6, S], 0.4, 3.2, 'conc');
-    // balcony slabs + parapet bands; the 2F one is walkable from the hall
-    for (let k = 1; k <= 4; k++) {
-      const y = k * FL, n = k === 1 ? HALL : N;
-      block(4.75, ex, y - 0.25, y, n, S, M.concrete, { collide: k <= 2 });
-      block(7.2, ex, y, y + 1.1, n, S, M.concrete, { collide: k === 1 });
-    }
-    block(4.75, ex, FL, FL + 1.1, S - 0.2, S, M.concrete);
-    block(4.75, ex, TOP - 0.3, TOP, N, S, M.concrete, { collide: false });
-    block(-2.5, 3.5, TOP, TOP + 2.4, -27, -14, M.dark, { collide: false });                                    // dark roof block
-    for (let z = -31; z <= 14; z += 3) {
-      if (z < HALL) block(7.12, 7.48, FL, TOP, z - 0.18, z + 0.18, M.col);
-      else if (z < 8) block(7.12, 7.48, H + 0.1, TOP, z - 0.18, z + 0.18, M.col, { collide: false });
-      else block(7.12, 7.48, 0, TOP, z - 0.18, z + 0.18, M.col);
-    }
-    label('向　陽　樓', 5, 0.8, V(ex + 0.04, FL * 2 + 0.55, -23.5), Math.PI / 2, { color: '#8a6a2a' });
-    plane(7.5, 13, new THREE.MeshStandardMaterial({ map: T.banners(), transparent: true, roughness: 0.9 }), V(-0.3, 11.2, S + 0.04));   // honour banners face the gate
-    for (let k = 0; k < 5; k++) block(5.2, 6.7, k * FL + 1.3, k * FL + 2.8, S - 0.1, S + 0.03, M.dark, { collide: false });
-    // the big steps: 20 steps up to the 2F hall
-    const z0 = N + 0.4, z1 = HALL - 0.4, n = 20, run = 7.6;
-    for (let s = 0; s < n; s++) block(ex, ex + run * (1 - s / n), FL * s / n, FL * (s + 1) / n, z0, z1, M.concrete, { collide: false, shadow: false });
-    ramp(ex, ex + run, z0, z1, FL, -1);
-    for (const z of [z0 - 0.15, z1 + 0.15]) { block(ex, ex + 1.2, 0, FL + 0.9, z - .15, z + .15, M.concrete); block(ex + 1.2, ex + 4.4, 0, FL * 0.9, z - .15, z + .15, M.concrete); block(ex + 4.4, ex + run, 0, FL * 0.45, z - .15, z + .15, M.concrete); }
-    // covered walk to 多功能教室
-    block(-17.9, wx, 2.9, 3.05, -27, -24.4, M.roofTeal, { collide: false });
-    for (let x = -16; x < -5; x += 3.6) for (const z of [-26.8, -24.6]) block(x - .06, x + .06, 0, 2.9, z - .06, z + .06, M.pole);
-  }
+  buildXiangyang({ block, plane, flat, label, M, std, facade, ramp }, phys, info);                                // 02 向陽樓 (walk-in, our class is on 4F)
 
   // ------------------------------------------------------------ 03 勵志樓 (3F, U-shaped; the west wing lines the avenue)
   {
@@ -326,7 +287,7 @@ export function buildCampus(scene, phys, mats, info) {
   const hedge = std({ color: 0x4c7a36, roughness: 0.95 });
   for (let z = -12; z < 5; z += 6) block(8.3, 9.3, 0, 0.7, z, z + 4.8, hedge);
   for (let z = -33; z < 6; z += 6.4) block(26.9, 27.8, 0, 0.7, z, z + 5, hedge);
-  for (const [x, z, r] of [[1.5, 19.5, 0.35], [2.4, 20.1, 0.28], [3.2, 19.6, 0.3], [-1.5, 20.2, 0.42]]) {
+  for (const [x, z, r] of [[-1.5, 28.5, 0.35], [-0.6, 29.1, 0.28], [-2.8, 28.2, 0.3], [5.2, 29.2, 0.42]]) {
     const s = add(new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), M.col)); s.scale.y = 0.6; s.position.set(x, r * 0.5, z); s.castShadow = true; phys.addStaticBox(r, r * 0.6, r, s.position);
   }
 
@@ -375,10 +336,10 @@ export function buildCampus(scene, phys, mats, info) {
   mountains(scene);
   info.campus = { gate: V(18, 0, GZ), avenue: 18 };
   // close to the classroom: places classmates stroll to in the break; ridePoints: the whole campus
-  info.campusPoints = [V(18, 0, -20), V(18, 0, 0), V(17, 0, 20), V(18, 0, 36), V(9.2, 0, 11.2), V(31, 0, 9.5), V(17, 0, -32)];
+  info.campusPoints = [V(18, 0, -20), V(18, 0, 0), V(17, 0, 20), V(18, 0, 36), V(9.2, 0, 21), V(31, 0, 9.5), V(17, 0, -32)];
   info.ridePoints = [...info.campusPoints, V(21.8, 0, -32), V(-22, 0, -44), V(-23, 0, -100), V(66, 0, -44), V(48, 0, -80), V(70, 0, -120), V(-30, 0, 28), V(88, 0, 24)];
   // where students of other classes hang around: [x0, x1, z0, z1, weight]
-  info.hangouts = [[15.5, 21, -30, 8, 5], [11, 33, 12, 42, 4], [84, 104, -50, -20, 3], [12, 46, -90, -80, 1.5], [32, 55, -46, -38, 2], [-1, 10, -46, -38, 1]];
+  info.hangouts = [[15.5, 21, -30, 8, 5], [11, 33, 12, 42, 4], [84, 104, -50, -20, 3], [12, 46, -90, -80, 1.5], [32, 55, -46, -38, 2], [9.5, 16, -46, -36, 1]];
 }
 
 function parkedCar(block, x, z, col, M) {
@@ -492,9 +453,9 @@ export function mergeStatic(scene, list) {
   for (const ms of byMat.values()) {
     if (ms.length < 2) continue;
     const geos = ms.map((m) => {
-      m.updateMatrixWorld(true);
+      m.updateMatrix();
       let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      g.applyMatrix4(m.matrixWorld);
+      g.applyMatrix4(m.matrix);                       // relative to `scene`, which may be a raised group
       for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
       return g;
     });
@@ -517,9 +478,9 @@ function outdoorProps(phys, scene, info) {
     const red = M(0xc8262e, { roughness: 0.5 }), face = new THREE.MeshStandardMaterial({ map: T.vendingFront(), roughness: 0.4, emissive: 0xffffff, emissiveIntensity: 0.18, emissiveMap: T.vendingFront() });
     g.add(box(0.95, 1.85, 0.78, red, 0, 0.925, 0));
     const f = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 1.76), face); f.position.set(0, 0.95, 0.392); g.add(f);
-    g.position.set(6.6, 0, 15.0);
+    g.position.set(3.2, 0, 25.3);
     const vp = phys.addProp(g, { mass: 260, kind: 'vending', name: '販賣機', breakable: 60, hp: 3 });
-    vp.vendFront = new THREE.Vector3(6.6, 0, 15.9);
+    vp.vendFront = new THREE.Vector3(3.2, 0, 26.2);
   }
   // bicycles: racks inside the gate, beside 向陽樓, by 晴峰樓 and in the 車棚
   const bikeCols = [0x2c6fbf, 0xd23a3a, 0x2f9a5a, 0xeeeeee, 0x222222, 0xe8b02a].map((c) => M(c, { metalness: 0.4, roughness: 0.5 })), ghost = new THREE.MeshBasicMaterial({ visible: false });

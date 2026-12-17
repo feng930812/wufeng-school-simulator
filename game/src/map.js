@@ -13,7 +13,7 @@ export const BOUNDS = [[-57, GZ], [-57, -39], [-82, -56], [-91, -67], [-100, -82
 // kind: 'own' = built by hand in campus.js / gym.js, 'basic' = generic block
 export const BUILDINGS = [
   { no: '01', name: '活動中心', kind: 'own', rects: [[977, 1292, 1233, 1500]] },
-  { no: '02', name: '向陽樓', kind: 'own', m: [[-4.8, 7.45, -32.7, 14.2]] },     // the drawing exaggerates its width; 12 m is right for one room + corridor
+  { no: '02', name: '向陽樓', kind: 'own', m: [[-4.8, 7.45, -42.7, 24.7]] },     // the drawing exaggerates its width; 12 m is right for one room + corridor. Longer than drawn, so that six classrooms fit
   { no: '03', name: '勵志樓', kind: 'own', rects: [[917, 1065, 1000, 1262], [1000, 1065, 1232, 1180], [1160, 1045, 1240, 1210]] },
   { no: '04', name: '餐管科大樓', kind: 'basic', rects: [[424, 640, 560, 893]], floors: 4, side: 'e' },
   { no: '05', name: '資源大樓', kind: 'basic', rects: [[604, 330, 710, 857]], floors: 2, side: 'w', wall: 'cream' },
@@ -71,7 +71,7 @@ export const PALMS = (() => {
   const p = [];
   for (let z = -10.5; z <= 7; z += 4.4) p.push([10.6, z], [13.6, z + 2.2]);                       // west side (south of the big steps)
   for (let z = -31; z <= 7; z += 4.4) p.push([22.6, z], [25.6, z + 2.2 > 7.5 ? 7.5 : z + 2.2]);    // east side
-  for (let z = 17; z <= 28; z += 4.8) p.push([6.4, z]);                                            // lawn edge beside the drive
+  for (let z = 28; z <= 38; z += 4.8) p.push([6.4, z]);                                            // lawn edge beside the drive
   for (const [a, b] of [[1020, 1200], [1050, 1215], [1080, 1200], [1110, 1215], [1140, 1200], [1035, 1245], [1095, 1245]]) p.push([X(a), Z(b)]);
   return p;
 })();
@@ -117,5 +117,5 @@ export function mapCanvas(k = 7) {
 export const LABELS = [
   ...BUILDINGS.map((b) => { const q = rectsOf(b)[b.name === '勵志樓' ? 1 : 0]; return { t: b.name, no: b.no, x: (q[0] + q[1]) / 2, z: (q[2] + q[3]) / 2 }; }),
   { t: '操場', x: TRACK.cx, z: TRACK.cz }, { t: '綜合球場', x: (SPORTS[0] + SPORTS[1]) / 2, z: Z(1140) }, { t: '圓環', x: CIRCLE.x, z: CIRCLE.z }, { t: '椰林大道', x: 18, z: -14 },
-  { t: '校門', x: 18, z: 46 }, { t: '花卉實習場', x: FLOWER.x, z: FLOWER.z }, { t: '勵志亭', x: PAVILION.x, z: PAVILION.z }, { t: '三年忠班', x: 0, z: 3 },
+  { t: '校門', x: 18, z: 46 }, { t: '花卉實習場', x: FLOWER.x, z: FLOWER.z }, { t: '勵志亭', x: PAVILION.x, z: PAVILION.z }, { t: '電子三甲（4F）', x: 1, z: 3 },
 ];

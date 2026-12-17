@@ -1,6 +1,8 @@
 // Classmate brain: idle life (wander, chat, sit, dance) -> fight when provoked.
 import * as THREE from 'three';
 import { Follower } from './nav.js';
+import { ROOM } from './classroom.js';
+import { on4F, inOurRoom } from './xiangyang.js';
 import { CAST, TEACH } from './cast.js';
 import { palms } from './kungfu.js';
 
@@ -41,7 +43,7 @@ export class Brain {
 
   // unit direction toward goal along a nav path (falls back to door routing / straight line)
   towards(goal, dt) {
-    const g = this.game, ch = this.ch, via = g.qf?.via(ch.pos, goal);            // stairs and rooms of 晴峰樓
+    const g = this.game, ch = this.ch, via = g.qf?.via(ch.pos, goal);            // stairs and rooms of 向陽樓 and 晴峰樓
     if (via?.nav) goal = via.nav; else if (via) { const d = via.clone().sub(ch.pos); d.y = 0; return d.lengthSq() < 1e-6 ? d : d.normalize(); }
     let w = g.nav ? this.follow.steer(g.nav, ch.pos, goal, dt) : null;
     if (!w) w = goal;
@@ -155,7 +157,7 @@ export class Brain {
     if (p.placing) return; if (J.done) { quit(); return; }
     if (ch.state === 'sit') { ch.standUp(); return; } ch.poser.set(null);
     if (ch.state !== 'free') { if (J.lift && ch.state === 'pick' && ch.stateT > 0.25) { J.lift = false; J.done = true; F.put(p); } return; }
-    const h = F.home(p), t = p.body.translation(), far = Math.hypot(t.x - h.x, t.z - h.z) > 1.1, goal = ch.held === p ? new THREE.Vector3(h.x, 0, h.z) : new THREE.Vector3(t.x, 0, t.z), d = Math.hypot(goal.x - ch.pos.x, goal.z - ch.pos.z);
+    const h = F.home(p), t = p.body.translation(), far = Math.hypot(t.x - h.x, t.z - h.z) > 1.1, goal = ch.held === p ? new THREE.Vector3(h.x, ROOM.Y, h.z) : new THREE.Vector3(t.x, ROOM.Y, t.z), d = Math.hypot(goal.x - ch.pos.x, goal.z - ch.pos.z);
     if (d < 1.05) {
       this.turn(goal, 1);
       if (ch.held === p) { ch.held = null; J.done = true; ch.setState('pick'); ch.play('PickUp', 0.1, 1.6); F.put(p); }
@@ -176,7 +178,7 @@ export class Brain {
       this.deskT = 0; ch.standUp(); return false;
     }
     if (ch.state === 'dance') ch.setState('free'); if (ch.state !== 'free') return false; if (ch.held) ch.drop();
-    const far = Math.hypot(S.pos.x - ch.pos.x, S.pos.z - ch.pos.z), nag = (l) => { if (far < 3 && (this.mineT = (this.mineT || 0) - dt) < 0) { this.mineT = 6; g.speech(ch, typeof l === 'function' ? l() : l); } };
+    const far = Math.hypot(S.pos.x - ch.pos.x, S.pos.z - ch.pos.z) + (Math.abs(S.pos.y - ch.pos.y) > 1.5 ? 50 : 0), nag = (l) => { if (far < 3 && (this.mineT = (this.mineT || 0) - dt) < 0) { this.mineT = 6; g.speech(ch, typeof l === 'function' ? l() : l); } };
     if (far < 4 || this.inClass && far < 9) {
       const p = F.todo(S); if (p) { this.fix(p, p === c ? '誰動我的椅子…' : '我的桌子怎麼倒了'); this.job.hurry = true; return false; }
       if (c.broken) { const n = F.spare(S); if (n) { g.speech(ch, '我的椅子壞了，搬一張來坐'); this.fix(n); } else nag('沒有椅子了，我站著好了'); if (!n && far < 1) return false; if (n) return false; }
@@ -184,7 +186,7 @@ export class Brain {
     if (who && who !== ch) { nag(who.isPlayer ? () => ['欸，這是我的位子', '你的位子在旁邊啦', '可以還我嗎？要上課了', '…我就站在這裡等'][Math.min(3, this.asked = (this.asked ?? -1) + 1) | 0] : '欸，這是我的位子'); if (far > 1.3) input.move.copy(this.towards(S.pos, dt)); else { this.turn(S.pos, dt); } return false; }
     if (c.held) { nag('椅子還我啦'); if (far > 1.6) input.move.copy(this.towards(S.pos, dt)); return false; }
     if (far < 0.78 && F.ok(c)) { this.asked = undefined; ch.sitOn(c); return false; }
-    const side = ch.pos.x > S.pos.x ? 1 : -1, to = new THREE.Vector3(S.pos.x + side * 0.6, 0, S.pos.z + 0.05);
+    const side = ch.pos.x > S.pos.x ? 1 : -1, to = new THREE.Vector3(S.pos.x + side * 0.6, ROOM.Y, S.pos.z + 0.05);
     const near = Math.hypot(to.x - ch.pos.x, to.z - ch.pos.z) < 0.3; input.move.copy(near ? S.pos.clone().sub(ch.pos).setY(0).normalize() : this.towards(to, dt)); input.run = this.inClass && far > 6; this.unstick(dt); return false;
   }
 
@@ -233,8 +235,8 @@ export class Brain {
       return;
     }
     ch.poser.set(null);                                     // strolling
-    if (!A.goal) { A.goal = A.k === 'hall' ? new THREE.Vector3(5.7, 0, -12 + Math.random() * 22) : g.randomPoint(true); A.rest = 2 + Math.random() * 5; if (Math.random() < .12) { const b = [...g.phys.props.values()].find((x) => x.kind === 'vending' && !x.broken); if (b && ch.hp < ch.maxHp * 0.6) { this.vend = b; this.t = 40; } } }
-    const d = A.goal.clone().sub(ch.pos); d.y = 0;
+    if (!A.goal) { A.goal = A.k === 'hall' ? new THREE.Vector3(5.7, ROOM.Y, -14 + Math.random() * 28) : g.randomPoint(true); A.rest = 2 + Math.random() * 5; if (Math.random() < .12) { const b = [...g.phys.props.values()].find((x) => x.kind === 'vending' && !x.broken); if (b && ch.hp < ch.maxHp * 0.6) { this.vend = b; this.t = 40; } } }
+    const d = A.goal.clone().sub(ch.pos); if (Math.abs(d.y) < 1.4) d.y = 0;
     if (d.length() > 0.5) { input.move.copy(this.towards(A.goal, dt)).multiplyScalar(0.8); this.unstick(dt); } else if ((A.rest -= dt) < 0) { A.goal = null; if (near && Math.random() < .4) g.speech(ch, say('idle', ch.id)); }
   }
   mate() { const ch = this.ch, l = this.game.chars.filter((c) => c !== ch && c.alive && CAST[c.id] && c.brain?.mode !== 'fight' && c.pos.distanceTo(ch.pos) < 9 && Math.abs(c.pos.y - ch.pos.y) < 1); return l.length ? pickOf(l) : null; }
@@ -378,8 +380,8 @@ export class Brain {
       if (tg && !tg.alive) g.speech(ch, say('win', ch.id));
       this.mode = 'idle'; this.target = null; this.anger = 0; ch.guard(false); this.t = 2; return;
     }
-    const d = tg.pos.sub(ch.pos); d.y = 0;
-    const dist = d.length(); let dir = d.clone().normalize();
+    const d = tg.pos.sub(ch.pos), storey = Math.abs(d.y) > 1.5; d.y = 0;
+    const dist = d.length() + (storey ? 20 : 0); let dir = d.clone().normalize();
     input.face = Math.atan2(dir.x, dir.z);
     if (dist > 1.6) {                                       // not in melee range yet
       if (ch.state === 'guard') ch.guard(false);
@@ -419,7 +421,7 @@ export class Brain {
 export class TeacherBrain extends Brain {
   constructor(game, ch) {
     super(game, ch, 0.8);
-    this.special = true; this.desk = game.qf?.officer || new THREE.Vector3(5.7, 0, -11.5); this.home = this.desk; this.roundT = 100;
+    this.special = true; this.desk = game.qf.officer; this.home = this.desk; this.roundT = 100;
     ch.onHurt = (from, dmg, blocked) => { if (from && from.isPlayer) game.addHeat(3); if (!blocked && Math.random() < .4) game.speech(ch, ['你好大的膽子！', '還敢還手？', '記你大過！'][Math.random() * 3 | 0]); };
     ch.onDown = () => { game.teacherDown(); this.mode = 'down'; this.target = null; };
   }
@@ -439,20 +441,20 @@ export class TeacherBrain extends Brain {
     } else {
       if (this.mode === 'fight' && !hold) { this.mode = 'idle'; ch.guard(false); g.speech(ch, '下次再讓我看到…'); }
       if (this.cmd) { this.command(dt, input); ch.update(dt, input); return; }
-      if ((this.roundT -= dt) < 0) { this.home = this.home === this.desk ? pickOf([new THREE.Vector3(5.7, 0, -9), new THREE.Vector3(18, 0, 30), new THREE.Vector3(18, 0, -20)]) : this.desk; this.roundT = this.home === this.desk ? 120 : 70; }
-      const d = this.home.clone().sub(ch.pos); d.y = 0;
+      if ((this.roundT -= dt) < 0) { this.home = this.home === this.desk ? pickOf([new THREE.Vector3(5.9, ROOM.Y, -9), new THREE.Vector3(18, 0, 30), new THREE.Vector3(18, 0, -20)]) : this.desk; this.roundT = this.home === this.desk ? 120 : 70; }
+      const d = this.home.clone().sub(ch.pos); if (Math.abs(d.y) < 1.4) d.y = 0;
       if (d.length() > 0.7) { input.move.copy(this.towards(this.home, dt)).multiplyScalar(0.8); this.unstick(dt); } else if (p.pos.distanceTo(ch.pos) < 4) this.turn(p.pos, dt, 3);
     }
     ch.update(dt, input);
   }
 }
 
-// 黃微影 (班導) and 徐武熊 (數學): whoever has the lesson lectures; otherwise the corridor, or the badminton court.
+// 黃顯影 (班導) and 許武熊 (數學): whoever has the lesson lectures; otherwise the corridor, or the badminton court.
 export class LecturerBrain extends Brain {
   constructor(game, ch, o) {
     super(game, ch, 0);
     this.special = true; this.o = o; this.home = o.home; this.lineT = 5; this.skill = o.skill;
-    this.desk = new THREE.Vector3(0.6, 0.12, -4.5);
+    this.desk = new THREE.Vector3(0.6, ROOM.Y + 0.12, -4.5);
     ch.onHurt = (from) => {
       if (from?.isPlayer) { game.addHeat(30); game.speech(ch, ['你竟敢打老師！？', '教官！！', '我要記你大過！'][Math.random() * 3 | 0]); }
     };
@@ -471,7 +473,7 @@ export class LecturerBrain extends Brain {
     if (this.cmd) { this.command(dt, input); ch.update(dt, input); return; }
     if (this.gym && !this.inClass) { this.gymIdle(dt, input); return; }
     const goal = this.inClass ? this.desk : this.home;
-    const d = goal.clone().sub(ch.pos); d.y = 0;
+    const d = goal.clone().sub(ch.pos); if (Math.abs(d.y) < 1.4) d.y = 0;
     if (d.length() > 0.45) { input.move.copy(this.towards(goal, dt)).multiplyScalar(this.inClass ? 1 : 0.7); input.run = this.inClass && d.length() > 5; this.unstick(dt); }
     else if (this.inClass) {
       input.face = 0; input.lock = true;

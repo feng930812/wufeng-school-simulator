@@ -1,7 +1,7 @@
 // GTA-style round minimap (player-centred, rotates with the camera) and the full-screen campus map (M).
 // Both draw the same pre-rendered picture of the campus from map.js.
 import { keyName } from './settings.js';
-import { floorName } from './qingfeng.js';
+import { floorName } from './xiangyang.js';
 import { mapCanvas, MAP_AREA, LABELS } from './map.js';
 
 const colour = (game, c) => (c === game.teacher ? '#ff3b30' : !c.alive ? '#777' : c.other ? '#6ec6ff' : c.staff ? '#c78bff' : '#ff9a3d');

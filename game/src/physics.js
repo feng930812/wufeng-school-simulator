@@ -7,6 +7,7 @@ export { RAPIER };
 // collision groups: membership << 16 | filter
 // furniture (desks, chairs) has its own bit: somebody strolling past (G_STROLL) must not shove it
 export const G_FURN = (64 << 16) | 0xffff, G_STROLL = (4 << 16) | (0xffff & ~64);
+export const G_RAY = (1 << 16) | 0xffff;                    // ray casts: everything except what is being held and the barriers that only stop people
 export const groupOf = (prop) => (prop.furn ? G_FURN : G_PROP);
 export const G_PROP = (2 << 16) | 0xffff, G_CHAR = (4 << 16) | 0xffff, G_GHOST = (8 << 16) | 1, G_DEBRIS = (16 << 16) | 1, G_HELD = (32 << 16) | 0, G_THROWN = (2 << 16) | (0xffff & ~4);
 
@@ -290,7 +291,7 @@ export class Physics {
         if (sp > cap) { const k = cap / sp; prop.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); }
         if (sp < 20) { if (!prop._prev) prop._prev = { x: 0, y: 0, z: 0 }; prop._prev.x = t.x; prop._prev.y = t.y; prop._prev.z = t.z; }
       }
-      if (t.y < -20) { prop.body.setTranslation({ x: 0, y: 2, z: 0 }, true); prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+      if (t.y < -20) { prop.body.setTranslation({ x: 0, y: 12.8, z: 0 }, true); prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
     }
     for (const d of this.debris) {
       const t = d.body.translation(), r = d.body.rotation();

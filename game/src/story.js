@@ -9,7 +9,9 @@ import { SCRIPTS } from './chapters.js';
 import { keyName } from './settings.js';
 import { isTouch } from './touch.js';
 import { tr } from './text.js';
-import { floorName, inQF } from './qingfeng.js';
+import { inQF } from './qingfeng.js';
+import { inXY, placeName } from './xiangyang.js';
+import { ROOM } from './classroom.js';
 
 const KEY = 'wufeng-story-v1', Q = new URLSearchParams(location.search), AUTO = Q.has('auto'), V = (x, y, z) => new THREE.Vector3(x, y, z);
 const STOP = Symbol('stop');
@@ -64,7 +66,7 @@ export class Story {
   // walk up to somebody and talk
   async meet(text, id) { const c = this.who(id); this.goal(text, () => c.pos); await this.guard(new Promise((res) => { this.talkTo = { c, res }; })); this.goal(''); }
   cmd(id, c) { const b = this.brain(id); if (!b) return; if (c) { b.mode = 'idle'; b.target = null; } b.cmd = c ? { safe: true, ...c } : null; if (!c) b.act = null; }
-  // put somebody (feet on the ground floor) at x, z at once
+  // put somebody (feet at height y) at x, z at once
   place(c, x, z, y = 0) { c.standUp(true); c.body.setTranslation({ x, y: y + 0.92, z }, true); c.body.setNextKinematicTranslation({ x, y: y + 0.92, z }); c.vis?.set(0, 0, 0); c.sync(); }
   // marker for "follow them": the guide when they are far off and in front, else the destination
   lead(c, at) { const f = (q) => Math.hypot(q.x - at.x, q.z - at.z); return () => (this.me.pos.distanceTo(c.pos) > 14 && f(c.pos) < f(this.me.pos) ? c.pos : at); }
@@ -104,7 +106,7 @@ export class Story {
     el.firstChild.style.width = `${this.active && this.skipT ? Math.min(1, this.skipT / 1.1) * 100 : 0}%`;
     const h = `${isTouch ? '' : `<b>${keyName('skip')}</b>`}${this.active ? this.talking && !this.dlg.opts ? '跳過對話・按住跳過整章' : '按住跳過整章' : '跳過'}`; if (h !== this.skipH) { this.skipH = h; el.lastChild.innerHTML = h; }
   }
-  skip() { if (this.ch >= CHAPTERS.length) return; const i = this.ch; this.stop(); this.know(...(CHAPTERS[i].know || [])); if (CHAPTERS[i].novel && !this.game.hasNovel) this.lend(); if (this.me.pos.z > 20 || inQF(this.me.pos)) { this.me.standUp(true); this.game.teleport(V(5.8, 0, 2), Math.PI); } this.ch = Math.max(i + 1, this.far || 0); this.save(); this.offer(); }
+  skip() { if (this.ch >= CHAPTERS.length) return; const i = this.ch; this.stop(); this.know(...(CHAPTERS[i].know || [])); if (CHAPTERS[i].novel && !this.game.hasNovel) this.lend(); if (!inXY(this.me.pos)) { this.me.standUp(true); this.game.teleport(V(5.8, ROOM.Y, 2), Math.PI); } this.ch = Math.max(i + 1, this.far || 0); this.save(); this.offer(); }
   // between chapters: mark the person who has something to say
   offer() { this.next = CHAPTERS[this.ch]?.who || null; this.callT = 12; }
   onBell(start) { if (!start) this.callT = 6; }
@@ -159,7 +161,7 @@ export class Story {
     if (!this.active) { const C = this.on && CHAPTERS[this.ch], c = C && this.who(C.who), want = c && !this.game.schedule.inClass ? `<b>${tr(C.sub)}</b>找${c.name}說話` : ''; if (want !== this.idle) { this.idle = want; this.goalEl.innerHTML = want; this.goalEl.style.display = want ? 'block' : 'none'; } } else this.idle = null;
     if (!q) { m.style.display = 'none'; return; }
     const p = this.me.pos, v = V(q.x, q.y + 2.25, q.z), d = v.distanceTo(p); v.project(camera); const back = v.z > 1; let x = v.x * (back ? -1 : 1), y = back ? -0.75 : v.y; const k = Math.max(Math.abs(x) / 0.94, Math.abs(y) / 0.78, 1); x /= k; y /= k;
-    const f = floorName(q), here = floorName(p); m.style.display = 'block'; m.style.left = `${(x * 0.5 + 0.5) * innerWidth}px`; const tag = k === 1 && !back && this.game.chars.find((c) => c.tagTop != null && c.pos.distanceTo(q) < 0.3), top = (-y * 0.5 + 0.5) * innerHeight; m.style.top = `${tag ? Math.max(40, Math.min(top, tag.tagTop - 2)) : top}px`;   // above the name, not on it
+    const f = placeName(q), here = placeName(p); m.style.display = 'block'; m.style.left = `${(x * 0.5 + 0.5) * innerWidth}px`; const tag = k === 1 && !back && this.game.chars.find((c) => c.tagTop != null && c.pos.distanceTo(q) < 0.3), top = (-y * 0.5 + 0.5) * innerHeight; m.style.top = `${tag ? Math.max(40, Math.min(top, tag.tagTop - 2)) : top}px`;   // above the name, not on it
     m.textContent = `${Math.max(1, Math.round(d - 2))} m${f && f !== here ? `　${f}` : ''}`;
   }
 }

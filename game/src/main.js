@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Physics, RAPIER, box } from './physics.js';
+import { Physics, RAPIER, box, G_RAY } from './physics.js';
 import { buildClassroom, makeBroom, makeBall, ROOM } from './classroom.js';
 import { Character, loadGLB } from './character.js';
 import { Brain, TeacherBrain, LecturerBrain, say, setVoices } from './ai.js';
@@ -8,7 +8,9 @@ import { Furniture } from './furniture.js';
 import { updateKungfu } from './kungfu.js';
 import { Trouble } from './trouble.js';
 import { embroider } from './uniform.js';
-import { qfNav, inQF, floorName, QF } from './qingfeng.js';
+import { inQF, QF } from './qingfeng.js';
+import { Toilet } from './toilet.js';
+import { floors, inXY, on4F, inOurRoom, floorName } from './xiangyang.js';
 import { Story } from './story.js';
 import { tr, loadTexts } from './text.js';
 import { RhythmGame } from './rhythm.js';
@@ -50,8 +52,8 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 50 });
 sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005;
 scene.add(sun, sun.target);
-const roomLight = new THREE.PointLight(0xf4f8ff, 6, 12, 1.6); roomLight.position.set(0, ROOM.H - 0.4, 0); scene.add(roomLight);
-const roomLight2 = new THREE.PointLight(0xf4f8ff, 4, 10, 1.6); roomLight2.position.set(0, ROOM.H - 0.4, -3.5); scene.add(roomLight2);
+const roomLight = new THREE.PointLight(0xf4f8ff, 6, 12, 1.6); roomLight.position.set(0, ROOM.Y + ROOM.H - 0.4, 0); scene.add(roomLight);
+const roomLight2 = new THREE.PointLight(0xf4f8ff, 4, 10, 1.6); roomLight2.position.set(0, ROOM.Y + ROOM.H - 0.4, -3.5); scene.add(roomLight2);
 
 let game_setDayTime;
 function skyTexture(cols = ['#5f9fe0', '#a9cdee', '#e4eef4'], tex) {
@@ -183,11 +185,12 @@ const MISSIONS = [
   { t: () => `走出教室，到校門口看看（${isTouch ? '圖' : `${keyName('map')} 開大地圖`}）`, $: 50, ok: () => S().gate },
   { t: '撿兩樣道具並切換', $: 50, ok: () => S().swapped },
   { t: '到活動中心打一場羽球', $: 100, ok: () => (S().badminton || 0) >= 1 },
-  { t: '羽球贏一場（志明、賴品橫或徐武熊）', $: 200, ok: () => (S().badmintonWins || 0) >= 1 },
-  { t: '羽球贏賴品橫或徐武熊', $: 500, ok: () => S().beatPro },
+  { t: '羽球贏一場（志明、賴品橫或許武熊）', $: 200, ok: () => (S().badmintonWins || 0) >= 1 },
+  { t: '羽球贏賴品橫或許武熊', $: 500, ok: () => S().beatPro },
   { t: '跟劉子綦 PK 音樂遊戲', $: 100, ok: () => (S().rhythm || 0) >= 1 },
   { t: '音樂遊戲 PK 贏劉子綦', $: 300, ok: () => (S().rhythmWins || 0) >= 1 },
   { t: '見識廖英傑的降龍十八掌', $: 150, ok: () => (S().palmed || 0) >= 1 },
+  { t: '去向陽樓的廁所尿尿，再洗手', $: 50, ok: () => (S().pee || 0) >= 1 && !game.toilet.dirty },
   { t: '扶起一張倒掉的桌子或椅子', $: 60, ok: () => (S().fixed || 0) >= 1 },
   { t: '走遍晴峰樓 B1 到 4F', $: 150, ok: () => (S().floors || []).length >= 5 },
   { t: '在操場跑道上繞一圈', $: 100, ok: () => (S().laps || 0) >= 1 },
@@ -247,23 +250,9 @@ game.randomPoint = (roomOnly) => {
   const hw = ROOM.W / 2 - 0.6, hd = ROOM.D / 2 - 0.6;
   const aisles = [-3.72, -2.48, -1.24, 0, 1.24, 2.48, 3.72];
   if (!roomOnly && Math.random() < 0.1 && game.room.campusPoints) { const c = game.room.campusPoints[Math.random() * game.room.campusPoints.length | 0]; return c.clone().add(new THREE.Vector3((Math.random() - .5) * 3, 0, (Math.random() - .5) * 3)); }
-  if (Math.random() < 0.2) return new THREE.Vector3(5.7, 0, -12 + Math.random() * 24);       // corridor
-  if (Math.random() < 0.35) return new THREE.Vector3(-hw + Math.random() * 2 * hw, 0, -hd + 1.7 + Math.random() * 0.7); // front
-  return new THREE.Vector3(aisles[Math.random() * aisles.length | 0], 0, -2.6 + Math.random() * 7);
-};
-// classroom (x < 4.5) and corridor (x > 4.6) connect only through the two doors
-game.route = (from, to) => {
-  const wallX = ROOM.W / 2 + 0.1;
-  const side = (p) => (p.x > wallX ? 1 : 0);
-  if (side(from) === side(to)) return to;
-  const doors = game.room.doors;
-  let best = doors[0], bc = 1e9;
-  for (const d of doors) { const c = Math.abs(d.z - from.z) + Math.abs(d.z - to.z); if (c < bc) { bc = c; best = d; } }
-  const inPt = new THREE.Vector3(wallX - 0.7, 0, best.z), outPt = new THREE.Vector3(wallX + 0.7, 0, best.z);
-  const near = side(from) ? outPt : inPt;
-  // line up with the door first, then go through
-  if (Math.abs(from.z - best.z) > 0.25 && from.distanceTo(near) > 0.35) return near;
-  return side(from) ? inPt.setX(wallX - 1.0) : outPt.setX(wallX + 1.0);
+  if (Math.random() < 0.2) return new THREE.Vector3(5.7, ROOM.Y, -14 + Math.random() * 28);       // corridor
+  if (Math.random() < 0.35) return new THREE.Vector3(-hw + Math.random() * 2 * hw, ROOM.Y, -hd + 1.7 + Math.random() * 0.7); // front
+  return new THREE.Vector3(aisles[Math.random() * aisles.length | 0], ROOM.Y, -2.6 + Math.random() * 7);
 };
 game.nearestPickable = (pos, r) => {
   let best = null, bd = r;
@@ -509,7 +498,7 @@ function sitToggle() {
     }
   }
 }
-// badminton: anyone waiting at a court (志明, and at times 賴品橫 or 徐武熊)
+// badminton: anyone waiting at a court (志明, and at times 賴品橫 or 許武熊)
 const hosts = () => game.brains.filter((b) => b.host && b.gym && (!b.match || b.match.ambient) && b.ch.alive && b.mode !== 'fight' && (b.match || b.ch.pos.distanceTo(b.gym) < 2.5));
 const courtOf = (b) => game.room.courts.reduce((a, c) => (Math.hypot(c.cx - b.gym.x, c.cz - b.gym.z) < Math.hypot(a.cx - b.gym.x, a.cz - b.gym.z) ? c : a));
 function matchHost() {
@@ -562,11 +551,11 @@ function drink(ch) {
   const food = pr.kind === 'food'; ch.hp = Math.min(ch.maxHp || 100, ch.hp + (pr.heal ?? 35)); if (pr.boost) ch.boost = pr.boost; ch.stamina = Math.max(ch.stamina ?? 0, 100);
   ch.play('Talk', 0.2);
   if (ch.pos.distanceTo(game.player.pos) < 12) game.audio[food ? 'eat' : 'can']();
-  if (ch.isPlayer) { feed(food ? `😋 吃了<b>${pr.name}</b>` : pr.boost ? `⚡ 喝了<b>${pr.name}</b>，一分鐘內跑不累！` : `🥤 喝了<b>${pr.name}</b>，體力恢復！`); if (!food) game.score.drinks = (game.score.drinks || 0) + 1; }
+  if (ch.isPlayer) { feed(food ? `😋 吃了<b>${pr.name}</b>` : pr.boost ? `⚡ 喝了<b>${pr.name}</b>，一分鐘內跑不累！` : `🥤 喝了<b>${pr.name}</b>，體力恢復！`); if (!food) game.toilet.drank(); if (!food) game.score.drinks = (game.score.drinks || 0) + 1; }
   else game.speech(ch, '咕嚕咕嚕');
   return true;
 }
-game.drink = drink; game.spawnDrink = spawnDrink;
+game.toilet = new Toilet(game); game.drink = drink; game.spawnDrink = spawnDrink;
 function nearVending(pos) {
   for (const pr of game.phys.props.values()) if (pos.y < 1 && pos.y > -1 && pr.kind === 'vending' && !pr.broken && pr.vendFront && Math.hypot(pr.vendFront.x - pos.x, pr.vendFront.z - pos.z) < 1.3) return pr;
   return null;
@@ -615,6 +604,7 @@ function interact() {
   if (p.state === 'sit' && game.hasNovel) { p.poser.set(p.poser.want ? null : 'read'); return; }
   if (game.hasPhone && p.state === 'sit') { p.poser.set('phone'); usePhone(); return; }
   if (p.state !== 'free') return;
+  if (game.toilet.use()) return;
   if (nearShop(p.pos)) { game.shop.toggle(true); return; }
   if (p.held?.kind === 'drink' || p.held?.kind === 'food') { drink(p); return; }
   const vm = nearVending(p.pos);
@@ -657,7 +647,7 @@ const camRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 let rideZoom = 0, lastLookT = 0, aimK = 0, shadowR = 12;
 const _lp = new THREE.Vector3();
 const inGym = (q) => q.y > -1 &&  q.x > GYM[0] && q.x < GYM[1] && q.z > GYM[2] && q.z < GYM[3];
-const inHall = (q) => inQF(q) || q.x > -4.8 && q.x < 7.45 && q.z > -32.7 && q.z < 14.2;      // anywhere inside 向陽樓
+const inHall = (q) => inQF(q) || inXY(q);      // anywhere inside 向陽樓
 const aiming = () => mouseR && !!game.player.held && !game.player.match && game.player.state !== 'ride';
 // dialogue: over the player's shoulder towards whoever speaks
 const _cp = new THREE.Vector3(), _cl = new THREE.Vector3(); let shotK = 0, shotWho = null; const BASE_FOV = camera.fov, talkLight = new THREE.PointLight(0xfff1e0, 0, 5, 1.2); scene.add(talkLight);
@@ -674,19 +664,24 @@ function talkShot(dt) {
 function updateCamera(dt) {
   const p = game.player;
   // shadow frustum follows the player so the campus outside gets shadows too
-  const pp = p.pos, wide = !(pp.x < 4.6 && Math.abs(pp.z) < 5.6), R = wide ? 32 : 12;      // tight and crisp in the classroom, wide outside
+  const pp = p.pos, wide = !inOurRoom(pp), R = wide ? 32 : 12;      // tight and crisp in the classroom, wide outside
   if (R !== shadowR) { shadowR = R; Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, far: wide ? 130 : 50 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = wide ? 0.07 : 0.03; }
-  sun.target.position.set(Math.round(pp.x), 0, Math.round(pp.z)); sun.position.copy(sun.target.position).addScaledVector(sunOff, wide ? 2.6 : 1);
+  sun.target.position.set(Math.round(pp.x), wide ? Math.max(0, Math.round(pp.y / 3.6) * 3.6) : ROOM.Y, Math.round(pp.z)); sun.position.copy(sun.target.position).addScaledVector(sunOff, wide ? 2.6 : 1);
   // the two room lamps follow the player into the gym
   const qf = inQF(pp);
   if (qf) {                                                  // 晴峰樓: one lamp in the room, one in the corridor, on the player's floor
     const y = Math.round(pp.y / 3.6) * 3.6 + 2.9, x = THREE.MathUtils.clamp(pp.x, 18, 46); roomLight.position.lerp(_lp.set(x, y, -60), Math.min(1, dt * 3)); roomLight2.position.lerp(_lp.set(pp.x, y, -52.5), Math.min(1, dt * 3));
     if (updateCamera.gym !== 'qf') { updateCamera.gym = 'qf'; roomLight.position.set(x, y, -60); roomLight2.position.set(pp.x, y, -52.5); roomLight.intensity = 34; roomLight2.intensity = 14; roomLight.distance = 22; roomLight2.distance = 16; }
   }
+  const xy = !qf && inXY(pp) && !inOurRoom(pp);
+  if (xy) {                                                  // other rooms, toilets and the corridor of 向陽樓
+    const y = Math.round(pp.y / 3.6) * 3.6 + 2.8, first = updateCamera.gym !== 'xy'; roomLight.position.lerp(_lp.set(Math.min(pp.x, 2), y, pp.z), first ? 1 : Math.min(1, dt * 5)); roomLight2.position.lerp(_lp.set(5.9, y, pp.z), first ? 1 : Math.min(1, dt * 5));
+    if (first) { updateCamera.gym = 'xy'; roomLight.intensity = 9; roomLight2.intensity = 3; roomLight.distance = 12; roomLight2.distance = 9; }
+  }
   const gym = inGym(pp);
-  if (!qf && gym !== updateCamera.gym) {
+  if (!qf && !xy && gym !== updateCamera.gym) {
     updateCamera.gym = gym;
-    roomLight.position.set(...(gym ? [48, 8.5, 27.4] : [0, ROOM.H - 0.4, 0])); roomLight2.position.set(...(gym ? [64, 8.5, 27.4] : [0, ROOM.H - 0.4, -3.5]));
+    roomLight.position.set(...(gym ? [48, 8.5, 27.4] : [0, ROOM.Y + ROOM.H - 0.4, 0])); roomLight2.position.set(...(gym ? [64, 8.5, 27.4] : [0, ROOM.Y + ROOM.H - 0.4, -3.5]));
     for (const [l, i] of [[roomLight, 6], [roomLight2, 4]]) { l.intensity = gym ? 90 : i; l.distance = gym ? 45 : 12; }
   }
   if (talkShot(dt)) return;
@@ -704,7 +699,7 @@ function updateCamera(dt) {
   }
   let dist = camDist + rideZoom + (p.match ? 1.6 : 0); dist += (Math.min(dist, 1.7) - dist) * aimK;
   camRay.origin = focus; camRay.dir = back;
-  const hit = game.phys.world.castRay(camRay, dist, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, undefined, undefined,
+  const hit = game.phys.world.castRay(camRay, dist, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, G_RAY, undefined, undefined,
     (col) => { const b = col.parent(); return !b || (b.isDynamic() && b.mass() > 20); });   // walls + big furniture block the camera
   if (hit) dist = Math.max(0.4, hit.timeOfImpact - 0.15);
   const want = focus.clone().addScaledVector(back, dist);
@@ -835,12 +830,12 @@ game.onCrash = (ch, sp) => {
   game.fx.shake = Math.max(game.fx.shake, Math.min(0.5, sp * 0.04)); game.audio.thud();
   if (sp > 8.5) { ch.knockDown(ch.forward.multiplyScalar(-1)); feed('💥 撞牆了！'); }
 };
-game.rayStatic = (o, d, L) => { aiRay.origin = o; aiRay.dir = d; return game.phys.world.castRay(aiRay, L, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC); };
+game.rayStatic = (o, d, L) => { aiRay.origin = o; aiRay.dir = d; return game.phys.world.castRay(aiRay, L, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, G_RAY); };
 function behindWall(c) {
   const head = c.pos.add(new THREE.Vector3(0, 1.7, 0)), o = camera.position;
   const d = head.clone().sub(o), L = d.length(); d.normalize();
   tagRay.origin = o; tagRay.dir = d;
-  return !!game.phys.world.castRay(tagRay, L - 0.3, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
+  return !!game.phys.world.castRay(tagRay, L - 0.3, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, G_RAY);
 }
 function updateHud(dt = 0.016) {
   const p = game.player;
@@ -873,6 +868,7 @@ function updateHud(dt = 0.016) {
     if (veh) prompt += `${prompt ? '　' : ''}${k('car', '車')} 騎${veh.name}`;
   }
   { const sp = game.story?.prompt(), tf = !sp && toFix(p); if (sp) prompt = sp; else if (tf) prompt = `${k('use', '撿')} 扶起${tf.name}`; else if (p.state === 'sit' && game.hasNovel) prompt = `${k('use', '撿')} ${p.poser.want ? '收起' : '看'}碎星誌　${prompt}`; }
+  prompt = game.toilet.prompt(k('use', '撿')) || prompt;
   const near = !p.match && p.state !== 'ride' && game.chars.find((c) => c !== p && c.alive && c.pos.distanceTo(p.pos) < 1.8);
   if (near) prompt += `${prompt ? '　' : ''}${k('talk', '聊')} 跟${near.name}聊天`;
   if (!settings.hints && !p.match || game.shop.open) prompt = '';
@@ -908,10 +904,10 @@ async function main() {
   };
   $('load').textContent = '蓋教室…';
   game.room = buildClassroom(scene, game.phys);
-  game.phys.dbg = (m) => game.testLog(m); game.qf = { ...qfNav, officer: game.room.officer }; game.furniture = new Furniture(game);
+  game.phys.dbg = (m) => game.testLog(m); game.qf = { ...floors, officer: game.room.officer }; game.furniture = new Furniture(game);
   for (const [at, f] of game.room.canteenChairs) { const c = game.room.make.chair(at, f); c.lounge = true; }
   game.nav = new Nav(game);
-  { const o = game.nav.out, from = new THREE.Vector3(9.2, 0, 11.2); game.room.ridePoints = game.room.ridePoints.filter((p) => o.path(from, p)); }   // only places one can ride to
+  { const o = game.nav.out, from = new THREE.Vector3(9.2, 0, 21); game.room.ridePoints = game.room.ridePoints.filter((p) => o.path(from, p)); }   // only places one can ride to
   game.minimap = new Minimap(game, isTouch ? { size: 110, range: 30 } : {});
   game.inv = new Inventory(game); game.money = new Money(game); game.shop = new Shop(game, give);
 
@@ -937,11 +933,11 @@ async function main() {
     if (r.role === 'player') {
       const ch = game.player = mk({ player: true, pos: R.spawns.player, hp: 120, look: { ...look, name: nm } }); ch.name = nm; game.furniture.owner.set(R.seats[PLAYER_SEAT], ch); ch.seatOwn = R.seats[PLAYER_SEAT];
     } else if (r.role === 'homeroom') {
-      const ch = mk({ pos: new THREE.Vector3(5.8, 0, -7.5), hp: 80 }); ch.formal = true; ch.staff = true; game.homeroom = game.lecturer = ch;
-      game.brains.push(new LecturerBrain(game, ch, { title: '黃老師', home: new THREE.Vector3(5.8, 0, -7.5), teaches: (n) => n !== 1 && n !== 6, open: '上課了上課了，回位子坐好' }));
+      const ch = mk({ pos: R.staffRoom[0], hp: 80 }); ch.formal = true; ch.staff = true; game.homeroom = game.lecturer = ch;
+      game.brains.push(new LecturerBrain(game, ch, { title: '黃老師', home: R.staffRoom[0], teaches: (n) => n !== 1 && n !== 6, open: '上課了上課了，回位子坐好' }));
     } else if (r.role === 'math') {
-      const ch = mk({ pos: new THREE.Vector3(5.9, 0, -10.5), hp: 140, look }); ch.staff = true; game.math = ch;
-      game.brains.push(new LecturerBrain(game, ch, { title: '徐老師', home: new THREE.Vector3(5.9, 0, -10.5), teaches: (n) => n === 1 || n === 6, open: '數學課本拿出來！', court: true, skill: 3 }));
+      const ch = mk({ pos: R.staffRoom[1], hp: 140, look }); ch.staff = true; game.math = ch;
+      game.brains.push(new LecturerBrain(game, ch, { title: '許老師', home: R.staffRoom[1], teaches: (n) => n === 1 || n === 6, open: '數學課本拿出來！', court: true, skill: 3 }));
     } else if (r.role === 'teacher') {
       const ch = mk({ pos: R.officer, facing: 0, hp: 260 }); ch.power = 1.6; ch.formal = true; ch.staff = true; game.brains.push(new TeacherBrain(game, ch)); game.teacher = ch;
     } else if (r.role === 'shop') {
@@ -1022,7 +1018,7 @@ if (missionDone.size && $('reset')) {
 }
 
 // ---------------------------------------------------------------- loop
-// 怡君 vs 佳穎, and 賴品橫 vs 徐武熊 when both are there: only while the player is around to see it
+// 怡君 vs 佳穎, and 賴品橫 vs 許武熊 when both are there: only while the player is around to see it
 let pairT = 2; const pairs = [null, null];
 function ambientMatch(dt) {
   const of = (id) => game.brains.find((b) => b.ch.id === id);
@@ -1058,8 +1054,8 @@ function frame() {
   const p = game.player;
   const frozen = game.freeze || (AUTO && params.get('freeze') && gameT > parseFloat(params.get('freeze')));
   if (playing() && !frozen) for (let rep = SPEEDUP; rep > 0; rep--) {
-    gameT += dt;
-    const talking = game.story.talking, input = { move: talking ? new THREE.Vector3() : moveDir(), run: down('run') || !!touch?.run, face: yaw + Math.PI }; if (talking) mouseL = mouseR = false;
+    gameT += dt; game.toilet.update(dt);
+    const talking = game.story.talking || !!game.toilet.busy, input = { move: talking ? new THREE.Vector3() : moveDir(), run: down('run') || !!touch?.run, face: yaw + Math.PI }; if (talking) mouseL = mouseR = false;
     const guarding = !p.match && (mouseR && !p.held || !!touch?.guard);
     if (goMount) { const mv = mountStep(dt, input.move); if (mv) input.move = mv; }
     if (p.state === 'ride') { const [f, s] = axes(); input.drive = { throttle: f, steer: s, brake: down('jump') }; }
@@ -1093,7 +1089,7 @@ function frame() {
     updateHeat(dt); updateMissions(); game.schedule.update(dt); checkHoops();
     {
       const p = game.player, q = p.pos, out = !inGym(q) && !inHall(q);
-      lapCheck(q); if (inHall(q) && q.y > 3.3 && !inQF(q)) game.score.hall = true;
+      lapCheck(q); if (inXY(q) && q.y > 3.3 && q.y < 4 && q.z < -14.4 && q.z > -32.7) game.score.hall = true;
       if (inQF(q)) { const f = floorName(q), L = (game.score.floors ||= []); if (!L.includes(f)) L.push(f); }
       game.audio.engine(p.state === 'ride' ? p.ride?.kind : null, p.rideSpeed || 0);
       if (q.z > 41 && q.x > 8 && q.x < 24) game.score.gate = true;

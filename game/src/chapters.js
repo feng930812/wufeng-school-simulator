@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { keyName } from './settings.js';
 import { isTouch } from './touch.js';
 import { inQF } from './qingfeng.js';
+import { ROOM } from './classroom.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), key = (a, t) => (isTouch ? `「${t}」` : keyName(a));
+const Y = ROOM.Y, V = (x, y, z) => new THREE.Vector3(x, y, z), key = (a, t) => (isTouch ? `「${t}」` : keyName(a));
 
 // ================================================================ 序章 遲到的第一天
 async function c0() {
   const g = this.game, R = g.room, p = this.me, S = g.schedule, tf = this.who('tengfeng'); p.standUp(true); g.teleport(V(18, 0, 41), Math.PI); S.phase = 'class'; S.left = 150; S.lesson = 0; S.sat = 0; g.setBoard?.('國文：出師表');
-  for (const b of g.brains) { if (b.ch !== tf) b.classTime?.(true); if (b.role && b.ch !== tf) this.place(b.ch, b.seat.pos.x + 0.6, b.seat.pos.z); }
-  this.place(tf, 14.6, 42.5); this.place(this.who('weiying'), 0.6, -4.5, 0.12); { const b = this.brain('jiaoguan'); this.place(b.ch, R.officer.x, R.officer.z); b.home = b.desk; b.roundT = 999; }
+  for (const b of g.brains) { if (b.ch !== tf) b.classTime?.(true); if (b.role && b.ch !== tf) this.place(b.ch, b.seat.pos.x + 0.6, b.seat.pos.z, Y); }
+  this.place(tf, 14.6, 42.5); this.place(this.who('weiying'), 0.6, -4.5, Y + 0.12); { const b = this.brain('jiaoguan'); this.place(b.ch, R.officer.x, R.officer.z); b.home = b.desk; b.roundT = 999; }
   this.cmd('tengfeng', { go: () => p.pos.clone().add(V(-1.1, 0, -0.7)), near: 0.5, face: () => p.pos });
   await this.title(0, '高三開學第一天。\n你轉學到霧峰農工，然後——睡過頭了。');
   await this.say('me', '……八點十二分。鐘早就敲完了，校門口一個人都沒有。'); await this.say('tengfeng', '欸，你也遲到？'); await this.say('tengfeng', '沒看過你耶。轉學生？');
@@ -18,7 +19,7 @@ async function c0() {
   await this.say('me', '我叫{me}。'); await this.say('tengfeng', '{me}，聽好：遲到不能直接進教室，要先去學務處找教官打卡。'); await this.say('tengfeng', '學務處在晴峰樓一樓，椰林大道一直走到底。跟我來，走快一點還來得及聽到點名。');
   this.cmd('tengfeng', { go: V(24.4, 0, -54.6), near: 0.8, run: true, wait: 9, call: ['快一點啦！', '這邊，直走', '再慢教官要出來抓人了'] }); g.feed(isTouch ? '搖桿推到底＝跑步' : `按住 ${keyName('run')} 跑步`);
   this.goal('跟游騰楓去晴峰樓 1F 學務處', this.lead(tf, V(22.4, 0, -54)));
-  const lines = [[26, '左邊這棟就是向陽樓，我們教室在一樓'], [4, '這條是椰林大道，落葉季節掃到你懷疑人生'], [-18, '那邊是勵志樓，活動中心可以打羽球'], [-38, '晴峰樓地下室有合作社，紅豆麵包很好吃'], [-48, '等一下教官問什麼，你就誠實講']];
+  const lines = [[26, '左邊這棟就是向陽樓，我們教室在四樓'], [4, '這條是椰林大道，落葉季節掃到你懷疑人生'], [-18, '那邊是勵志樓，活動中心可以打羽球'], [-38, '晴峰樓地下室有合作社，紅豆麵包很好吃'], [-48, '等一下教官問什麼，你就誠實講']];
   await this.until(() => { const n = lines[0]; if (n && tf.pos.z < n[0]) { this.bubble('tengfeng', n[1]); lines.shift(); } return p.pos.z < -53.6 && p.pos.x > 15 && p.pos.x < 30 && Math.abs(p.pos.y) < 1.5; }); this.goal('');
   this.cmd('jiaoguan', { go: V(23.4, 0, -56.2), near: 0.5, face: () => p.pos }); await this.until(() => this.who('jiaoguan').pos.distanceTo(p.pos) < 5);
   await this.say('jiaoguan', '站好。現在幾點？'); await this.say('tengfeng', '報告教官，八點…十五分。'); await this.say('jiaoguan', '游騰楓，又是你。這位是？'); await this.say('me', '報告教官，我是今天的轉學生，{me}。');
@@ -26,10 +27,10 @@ async function c0() {
   await this.say('jiaoguan', '那邊有打卡機，打完卡拿遲到單，回教室上課。'); this.cmd('tengfeng', { go: V(24.3, 0, -55), near: 0.5, face: () => R.clockIn });
   await this.act(`到打卡機打卡（${key('use', '撿')}）`, R.clockIn, '遲到打卡'); g.audio.shutter(); g.feed('🕗 遲到打卡：08:17'); await this.wait(0.5); await this.say('jiaoguan', '霧峰農工不難，守時、守分、守規矩。記得，有事來學務處找我。'); this.cmd('jiaoguan', null);
   await this.say('tengfeng', '過關。今天教官心情不錯。回教室吧，班導黃老師人很好，就是喜歡講當年。');
-  const seat = this.seat(), door = V(5.9, 0, 4.3); this.cmd('tengfeng', { go: door, near: 0.8, run: true, wait: 10, call: ['回教室啦', '往椰林大道走', '這邊'] }); this.goal('跟游騰楓回向陽樓一樓教室', this.lead(tf, door));
-  const l2 = [[-40, '我們班三年忠班，人不多，但是很有…特色'], [-14, '你的位子應該在我旁邊，那個位子空很久了'], [2, '記得自己的椅子要顧好，壞了要等總務處換']];
-  await this.until(() => { const n = l2[0]; if (n && tf.pos.z > n[0]) { this.bubble('tengfeng', n[1]); l2.shift(); } return p.pos.x < 8 && p.pos.z > -6 && p.pos.z < 8; }); this.cmd('tengfeng', { sit: true, pose: 'listen' });
-  this.goal('進教室', V(3.7, 0, 4.2)); await this.until(() => p.pos.x < 4.3 && p.pos.x > -4.4 && Math.abs(p.pos.z) < 5.4); this.cmd('weiying', { go: V(0.6, 0.12, -4.5), near: 0.5, face: () => p.pos }); this.goal('');
+  const seat = this.seat(), door = V(5.9, Y, 4.3); this.cmd('tengfeng', { go: door, near: 0.8, run: true, wait: 10, call: ['回教室啦', '往椰林大道走', '這邊'] }); this.goal('跟游騰楓回向陽樓 4F 教室', this.lead(tf, door));
+  const l2 = [[-40, '我們班電子三甲，人不多，但是很有…特色'], [-14, '你的位子應該在我旁邊，那個位子空很久了'], [14, '教室在四樓，樓梯在這邊。每天爬，腿會變很粗']];
+  await this.until(() => { const n = l2[0]; if (n && tf.pos.z > n[0]) { this.bubble('tengfeng', n[1]); l2.shift(); } return p.pos.x < 8 && p.pos.z > -6 && p.pos.z < 8 && p.pos.y > Y - 1; }); this.cmd('tengfeng', { sit: true, pose: 'listen' });
+  this.goal('進教室', V(3.7, Y, 4.2)); await this.until(() => p.pos.x < 4.3 && p.pos.x > -4.4 && Math.abs(p.pos.z) < 5.4 && p.pos.y > Y - 1); this.cmd('weiying', { go: V(0.6, Y + 0.12, -4.5), near: 0.5, face: () => p.pos }); this.goal('');
   await this.say('weiying', '喔，來了來了。各位同學，這位是今天轉來的{me}。'); await this.say('weiying', '想當年我第一次進這間教室，也是遲到…咳，算了。先坐下，你的位子在游騰楓旁邊，桌上有貼名字。'); this.cmd('weiying', null);
   this.goal(`回到自己的位子坐下（${key('sit', '坐')}）`, () => seat.pos); await this.until(() => p.state === 'sit' && p.seat === seat.chair); this.goal('');
   await this.say('yingjie', '…那個位子終於有人坐了。'); await this.say('me', '（右邊的同學低頭在看書，封面寫著《碎星誌》。左邊那本，也是《碎星誌》。）'); await this.say('tengfeng', '（小聲）下課我再跟你介紹大家。現在先假裝聽課。');
@@ -45,7 +46,7 @@ async function c1() {
   const l = [[-10, '剛剛坐你旁邊的騰楓，整天都在看小說'], [-30, '他跟英傑看同一本，兩個可以聊一個小時'], [-45, '從大門進去，中間樓梯往下走']]; await this.until(() => { const n = l[0]; if (n && ky.pos.z < n[0]) { this.bubble('kaiyuan', n[1]); l.shift(); } return inQF(p.pos) && p.pos.y < -2.6; });
   this.bubble('kaiyuan', '到了！麵包、雞排、便當，這裡就是天堂'); if (g.money.have < 60) g.money.add(60); this.goal(`跟合作社阿姨買一個紅豆麵包（${key('use', '撿')}）`, () => R.shop);
   await this.until(() => !!bread()); this.goal(''); g.shop.toggle(false);
-  await this.say('teacher', '同學新來的吼？麵包趁熱吃。下次早點來，雞排中午就沒了。'); await this.say('kaiyuan', '阿姨記憶力超好，她會記得你的臉。走，回去餵昱安。'); this.cmd('kaiyuan', { go: V(5.8, 0, 3), near: 1, run: true, wait: 14 });
+  await this.say('teacher', '同學新來的吼？麵包趁熱吃。下次早點來，雞排中午就沒了。'); await this.say('kaiyuan', '阿姨記憶力超好，她會記得你的臉。走，回去餵昱安。'); this.cmd('kaiyuan', { go: V(5.8, Y, 3), near: 1, run: true, wait: 14 });
   this.cmd('yuan', { sit: true, pose: 'phone' }); await this.meet('把紅豆麵包拿給陳昱安', 'yuan'); const has = bread();
   if (has) { g.takeItem(has); await this.say('yuan', '…你真的買了。'); await this.say('yuan', '上一個說要幫我買的人，自己在路上吃掉了。'); await this.say('kaiyuan', '那是因為雞排很香好嗎！'); }
   else { const k = await this.choose('yuan', '麵包呢？', ['我在路上吃掉了', '它自己飛走了']); await this.say('yuan', ['…第二個了。算了，你很誠實，我欣賞。', '好，那下次幫我抓牢一點。'][k]); }
@@ -67,9 +68,9 @@ async function c3() {
   await this.say('pinheng', '你是{me}吧。數學作業我看過了，第三題的解法滿漂亮的。'); await this.say('me', '（學霸稱讚我了。）'); await this.say('pinheng', '但是人不能只坐著。下課我都去活動中心打羽球，一起？');
   this.cmd('pinheng', { go: V(ct.cx - 3.6, 0, ct.cz), near: 0.6, run: true, wait: 14, call: ['活動中心這邊', '走快一點就當熱身', '這邊'] }); this.cmd('wuxiong', { go: V(ct.cx + 3.6, 0, ct.cz), near: 0.6, run: true, face: () => p.pos });
   this.goal('跟賴品橫去活動中心', this.lead(ph, V(ct.cx - 5, 0, ct.cz))); await this.until(() => Math.hypot(p.pos.x - ct.cx, p.pos.z - ct.cz) < 9.5); if (xw.pos.distanceTo(p.pos) > 18) this.place(xw, ct.cx + 3.6, ct.cz); this.goal('');
-  await this.say('wuxiong', '品橫，今天帶新同學來啊？'); await this.say('pinheng', '徐老師，他就是{me}。'); await this.say('wuxiong', '我教數學的，徐武熊。羽球呢，就是拋物線加膽量。來，跟我打一場，輸贏不重要。'); const k = await this.choose('me', '……', ['請老師指教！', '老師會放水嗎？']); await this.say('wuxiong', k ? '放水？考卷我也沒放過。' : '好，有精神！'); await this.say('pinheng', '拍子先舉起來，看黃圈，提早到位。');
-  this.shot = null; this.cmd('pinheng', { go: V(ct.cx - 2, 0, ct.cz - 4.4), near: 0.5, face: () => V(ct.cx, 0, ct.cz) }); this.cmd('wuxiong', null); const b = this.brain('wuxiong'); b.gymSide = 1; b.gym = V(ct.cx + 3.6, 0, ct.cz); b.host = true; this.lastMatch = null; g.startMatch(b); this.goal('跟徐武熊打一場羽球'); await this.until(() => this.lastMatch || !g.match); await this.wait(1.2); this.goal('');
-  const m = this.lastMatch; if (m?.win) { await this.say('wuxiong', '好球！很久沒有學生贏我了。下次段考我不會手軟的。'); await this.say('pinheng', '…你贏了徐老師？'); } else if (m) { await this.say('wuxiong', '腳步不錯。記住，球落地之前都不算輸。'); await this.say('pinheng', '我第一次跟老師打，一分都沒拿到。你比我好。'); } else await this.say('wuxiong', '這麼快就收工？體力要練。');
+  await this.say('wuxiong', '品橫，今天帶新同學來啊？'); await this.say('pinheng', '許老師，他就是{me}。'); await this.say('wuxiong', '我教數學的，許武熊。羽球呢，就是拋物線加膽量。來，跟我打一場，輸贏不重要。'); const k = await this.choose('me', '……', ['請老師指教！', '老師會放水嗎？']); await this.say('wuxiong', k ? '放水？考卷我也沒放過。' : '好，有精神！'); await this.say('pinheng', '拍子先舉起來，看黃圈，提早到位。');
+  this.shot = null; this.cmd('pinheng', { go: V(ct.cx - 2, 0, ct.cz - 4.4), near: 0.5, face: () => V(ct.cx, 0, ct.cz) }); this.cmd('wuxiong', null); const b = this.brain('wuxiong'); b.gymSide = 1; b.gym = V(ct.cx + 3.6, 0, ct.cz); b.host = true; this.lastMatch = null; g.startMatch(b); this.goal('跟許武熊打一場羽球'); await this.until(() => this.lastMatch || !g.match); await this.wait(1.2); this.goal('');
+  const m = this.lastMatch; if (m?.win) { await this.say('wuxiong', '好球！很久沒有學生贏我了。下次段考我不會手軟的。'); await this.say('pinheng', '…你贏了許老師？'); } else if (m) { await this.say('wuxiong', '腳步不錯。記住，球落地之前都不算輸。'); await this.say('pinheng', '我第一次跟老師打，一分都沒拿到。你比我好。'); } else await this.say('wuxiong', '這麼快就收工？體力要練。');
   await this.say('pinheng', '念書也好、打球也好，有人一起會走比較遠。下課想打就來這裡。'); this.know('pinheng');
 }
 
@@ -109,11 +110,11 @@ async function c6() {
   const g = this.game, p = this.me; await this.title(6); await this.say('weiying', '{me}，來這邊也有一陣子了，習慣嗎？'); const k = await this.choose('me', '……', ['習慣了，大家都很照顧我', '還在習慣，但是很有趣', '合作社的麵包很好吃']); await this.say('weiying', ['那就好。', '有趣，比習慣還重要。', '呵呵呵，那個我從年輕吃到現在。'][k]);
   await this.say('weiying', '我教書三十幾年，帶過很多班。每一班都有一個空位子，不是沒有人坐，是還沒等到人。'); await this.say('weiying', '你的那個位子，空了一年。進教室吧，大家在等你。'); this.shot = null;
   const ids = ['tengfeng', 'kaiyuan', 'pinheng', 'yuan', 'yingjie', 'ziqi', 'weihong', 'meixin', 'wang'], spots = [[-2.4, -3.1], [-1.5, -3.5], [-0.5, -3.75], [0.6, -3.8], [1.6, -3.6], [2.5, -3.2], [-3.2, -3.3], [-3.5, -3.95], [3.2, -3.6]], far = (c) => c.pos.distanceTo(p.pos) > 18;
-  ids.forEach((id, i) => { const c = this.who(id); if (!c.alive) c.revive(1); if (far(c)) this.place(c, spots[i][0], spots[i][1]); this.cmd(id, { go: V(spots[i][0], 0, spots[i][1]), near: 0.45, run: true, face: () => p.pos }); }); this.cmd('weiying', { go: V(0.2, 0.12, -4.75), near: 0.5, run: true, face: () => p.pos });
-  let t = 0; this.goal('進教室', () => V(0, 0, -1.6)); await this.until((dt) => { t += dt; return Math.hypot(p.pos.x, p.pos.z + 2.2) < 1.9 && (t > 25 || ids.every((id) => this.who(id).pos.z < -2.2)); }); this.goal('');
+  ids.forEach((id, i) => { const c = this.who(id); if (!c.alive) c.revive(1); if (far(c)) this.place(c, spots[i][0], spots[i][1], Y); this.cmd(id, { go: V(spots[i][0], Y, spots[i][1]), near: 0.45, run: true, face: () => p.pos }); }); this.cmd('weiying', { go: V(0.2, Y + 0.12, -4.75), near: 0.5, run: true, face: () => p.pos });
+  let t = 0; this.goal('進教室', () => V(0, Y, -1.6)); await this.until((dt) => { t += dt; return p.pos.y > Y - 1 && Math.hypot(p.pos.x, p.pos.z + 2.2) < 1.9 && (t > 25 || ids.every((id) => this.who(id).pos.z < -2.2)); }); this.goal('');
   g.setBoard?.(`歡迎 ${p.name}`); await this.say('kaiyuan', '來了來了！三、二、一——'); ids.forEach((id) => this.bubble(id, '歡迎！')); this.shot = null; await this.wait(1.6);
   for (const [w, l] of [['meixin', '座位表一直有一格是空白的，今天我們把你的名字寫上去了。'], ['weihong', '字是我寫的。這次我練過了。'], ['ziqi', '下次換我贏。'], ['pinheng', '下次換雙打。'], ['yuan', '下次麵包換我買。…大概。'], ['wang', '有事，一起扛。'], ['yingjie', '想學的話，從蹲馬步開始。'], ['tengfeng', '我就說吧，這班很有特色。']]) await this.say(w, l);
-  const e = await this.choose('me', '（黑板上是我的名字。）', ['謝謝大家', '以後請多指教', '明天我不會遲到了']); await this.say('tengfeng', ['謝什麼，同班的。', '早就在指教了。', '你這句話，我每天都跟教官說。'][e]); this.shot = null; g.fx.burst(V(0, 2.4, -3), 0xffc23a, 40, 3, 0.05, 1.4); ids.forEach((id) => this.who(id).dance?.()); await this.wait(2.6);
-  this.dlg.card('霧峰農工模擬器', '我們班', `三年忠班，{me}。\n\n—— 故事完，校園生活繼續 ——`); await this.wait(5.5); this.dlg.uncard(); this.flags.done = true;
+  const e = await this.choose('me', '（黑板上是我的名字。）', ['謝謝大家', '以後請多指教', '明天我不會遲到了']); await this.say('tengfeng', ['謝什麼，同班的。', '早就在指教了。', '你這句話，我每天都跟教官說。'][e]); this.shot = null; g.fx.burst(V(0, Y + 2.4, -3), 0xffc23a, 40, 3, 0.05, 1.4); ids.forEach((id) => this.who(id).dance?.()); await this.wait(2.6);
+  this.dlg.card('霧峰農工模擬器', '我們班', `電子三甲，{me}。\n\n—— 故事完，校園生活繼續 ——`); await this.wait(5.5); this.dlg.uncard(); this.flags.done = true;
 }
 export const SCRIPTS = [c0, c1, c2, c3, c4, c5, c6];

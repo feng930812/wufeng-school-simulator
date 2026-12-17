@@ -1,6 +1,7 @@
 // School day rhythm: 下課 (free) <-> 上課 (everyone to their seats, homeroom teacher lectures).
 import * as THREE from 'three';
 import { keyName } from './settings.js';
+import { ROOM } from './classroom.js';
 
 const LESSONS = ['國文：出師表', '數學：三角函數', '英文：Unit 5', '機械製圖', '電工實習安全', '歷史：清領時期', '物理：牛頓運動定律', '班會'];
 const BREAK = 260, CLASS = 150;           // seconds (class runs 4x faster while you sit)
@@ -39,7 +40,7 @@ export class Schedule {
       this.el.innerHTML = `<b style="color:#ff9a5c">上課中</b>　${LESSONS[this.lesson % LESSONS.length]}　${m}:${s}<div style="font-size:12px;opacity:.85">${seated ? '坐好了（時間加速 ×4）' : (document.body.classList.contains('touch') ? '快回座位坐好！（按「坐」）' : `快回座位坐好！（按 ${keyName('sit')}）`)}</div>`;
       // standing around in class gets you in trouble
       const teacher = g.lecturer;
-      if (!seated && !this.hold && g.player.alive && teacher?.alive && teacher.pos.distanceTo(new THREE.Vector3(0, 0, -3.8)) < 3) {
+      if (!seated && !this.hold && g.player.alive && teacher?.alive && teacher.pos.distanceTo(new THREE.Vector3(0, ROOM.Y, -3.8)) < 3) {
         this.grace += dt;
         if (this.grace > 15) {
           this.grace = 5;

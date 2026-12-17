@@ -322,7 +322,7 @@ def jacket(alpha, pos):
 
 
 def coach(alpha, pos):
-    """徐武熊: navy polo with white chest stripes and one red line, grey trousers, belt"""
+    """許武熊: navy polo with white chest stripes and one red line, grey trousers, belt"""
     P = Paint()
     navy, white, red = (30, 33, 46), (236, 236, 232), (190, 44, 44)
     P.sleeve = navy

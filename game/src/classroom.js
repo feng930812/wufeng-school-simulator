@@ -10,11 +10,17 @@ import { groundColliders } from './qingfeng.js';
 import { buildCampus, mergeStatic } from './campus.js';
 
 const TAKEN = new Set([PLAYER_SEAT, ...Object.values(CAST).map((c) => c.seat)]);
-export const ROOM = { W: 9, D: 11, H: 3.2 };
+export const ROOM = { W: 9, D: 11, H: 3.2, Y: 10.8 };                // Y: floor height (4F of 向陽樓)
+// everything in here is built as if the floor were at 0 and lifted to the fourth storey
+const lifted = (phys, Y) => ({
+  addStaticBox: (hx, hy, hz, p, ...a) => phys.addStaticBox(hx, hy, hz, { x: p.x, y: p.y + Y, z: p.z }, ...a),
+  addProp: (g, o) => { g.position.y += Y; return phys.addProp(g, o); }, addGlass: (m, h, o) => { m.position.y += Y; return phys.addGlass(m, h, o); },
+});
 
 function std(color, opts = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...opts }); }
 
-export function buildClassroom(scene, phys) {
+export function buildClassroom(world, phys0) {
+  const scene = new THREE.Group(), phys = lifted(phys0, ROOM.Y); scene.position.y = ROOM.Y; world.add(scene); scene.updateMatrixWorld(true);
   const W = ROOM.W, D = ROOM.D, H = ROOM.H, hw = W / 2, hd = D / 2;
   const mats = {
     floor: std(0xffffff, { map: T.terrazzo(), roughness: 0.55 }),
@@ -44,8 +50,8 @@ export function buildClassroom(scene, phys) {
   // ---------- floor / ceiling (static) ----------
   mats.floor.map.repeat.set(W / 0.6, D / 0.6);
   const floor = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), mats.floor));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  groundColliders(phys);                                                // whole world ground, with the basement of 晴峰樓
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.012; floor.receiveShadow = true;
+  groundColliders(phys0);                                               // whole world ground, with the basement of 晴峰樓
   const ceil = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), mats.ceil));
   ceil.rotation.x = Math.PI / 2; ceil.position.y = H;
   phys.addStaticBox(hw, 0.1, hd, { x: 0, y: H + 0.1, z: 0 });
@@ -126,7 +132,7 @@ export function buildClassroom(scene, phys) {
     phys.addStaticBox(0.025, doorH / 2, doorW / 2, leaf.position);
     const win = add(new THREE.Mesh(new THREE.PlaneGeometry(doorW * 0.6, 0.5), mats.glass));
     win.position.set(rx + 0.18, 1.55, leaf.position.z); win.rotation.y = Math.PI / 2;
-    const plate = add(new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.14), new THREE.MeshBasicMaterial({ map: T.textLabel('三年忠班', { bg: '#f7f7f2', font: 'bold 70px "Microsoft JhengHei"' }) })));
+    const plate = add(new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.14), new THREE.MeshBasicMaterial({ map: T.textLabel('電子三甲', { bg: '#f7f7f2', font: 'bold 70px "Microsoft JhengHei"' }) })));
     plate.position.set(rx + 0.12, doorH + 0.25, dz); plate.rotation.y = Math.PI / 2;
     info.doors.push(new THREE.Vector3(hw, 0, dz));
   }
@@ -228,7 +234,7 @@ export function buildClassroom(scene, phys) {
     info.desks.push(desk);
     const chair = makeChair(phys, mats, new THREE.Vector3(x + jitter(), 0, z + 0.48), (Math.random() - .5) * 0.3);
     info.seats.push({ chair, desk, pos: new THREE.Vector3(x, 0, z + 0.48) });
-    info.make = { chair: (p, yaw) => makeChair(phys, mats, p, yaw), desk: (p) => makeDesk(phys, mats, p, { w: 0.6, d: 0.45 }) };       // replacements
+    info.make = { chair: (p, yaw) => makeChair(phys0, mats, p, yaw), desk: (p) => makeDesk(phys0, mats, p, { w: 0.6, d: 0.45 }) };       // replacements
     // clutter
     const r = TAKEN.has(n) ? 1 : Math.random();               // desks of our classmates stay clear, they work there
     if (r < 0.35) makeBag(phys, mats, new THREE.Vector3(x + 0.1, 0.78, z));
@@ -273,15 +279,18 @@ export function buildClassroom(scene, phys) {
   }
 
   // ---------- corridor + yard ----------
-  buildOutside(scene, phys, mats, info);
+  corridorThings(phys, mats);
 
   info.spawns.player = new THREE.Vector3(0.0, 0, 4.4);
   info.spawns.npc = [new THREE.Vector3(-2.5, 0, -3.4), new THREE.Vector3(2.6, 0, -2.0), new THREE.Vector3(-1.2, 0, 2.5),
     new THREE.Vector3(3.6, 0, 1.2), new THREE.Vector3(0.0, 0, -3.6), new THREE.Vector3(-3.8, 0, 0.6)];
   info.interest = [new THREE.Vector3(0, 0, -3.8), new THREE.Vector3(-3.7, 0, -1), new THREE.Vector3(3.8, 0, -3.3),
     new THREE.Vector3(5.7, 0, -2), new THREE.Vector3(5.7, 0, 6), new THREE.Vector3(2.5, 0, 4.6), new THREE.Vector3(-3, 0, 4.6)];
+  for (const v of [...info.seats.map((s) => s.pos), ...info.doors, info.phoneBag, info.spawns.player, ...info.spawns.npc, ...info.interest]) v.y += ROOM.Y;
+  buildCampus(world, phys0, mats, info);                                  // the campus outside and the rest of 向陽樓
+  for (let i = 0; i < 5; i++) makeBall(phys0, new THREE.Vector3(90 + (i % 2) * 8 + i * 0.3, 0.05, [-44.7, -44, -34, -33.4, -24][i]));      // basketballs to knock around
   // classroom/corridor statics (walls, frames, trims) -> one mesh per material; glass panes stay separate (they shatter)
-  const glassMeshes = new Set([...phys.glass.values()].map((g) => g.mesh));
+  const glassMeshes = new Set([...phys0.glass.values()].map((g) => g.mesh));
   mergeStatic(scene, scene.children.filter((o) => o.isMesh && !glassMeshes.has(o) && !o.userData.prop));
   return info;
 }
@@ -337,46 +346,14 @@ function makeBottle(phys, pos) {
   return phys.addProp(g, { mass: 0.5, kind: 'bottle', name: '水壺', pickable: true, damage: 4 });
 }
 
-function buildOutside(scene, phys, mats, info) {
-  const { W, D, H } = ROOM, hw = W / 2, hd = D / 2;
-  const add = (m) => { scene.add(m); return m; };
-  // corridor floor x: hw..hw+2.6, z: -14..14
-  const cw = 2.6, cz0 = -14, cz1 = 14;
-  const cf = mats.floor.clone(); cf.map = mats.floor.map.clone(); cf.map.needsUpdate = true; cf.map.repeat.set(cw / 0.6, (cz1 - cz0) / 0.6);
-  const corr = add(new THREE.Mesh(new THREE.PlaneGeometry(cw, cz1 - cz0), cf));
-  corr.rotation.x = -Math.PI / 2; corr.position.set(hw + 0.1 + cw / 2, 0.002, (cz0 + cz1) / 2); corr.receiveShadow = true;
-  // corridor ceiling + railing half wall with green top
-  const roof = add(new THREE.Mesh(new THREE.BoxGeometry(cw + 0.3, 0.15, cz1 - cz0), mats.ceil)); roof.position.set(hw + 0.1 + cw / 2, H + 0.08, 0);
-  const railX = hw + 0.1 + cw;
-  const rail = add(new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.05, cz1 - cz0 - 6), mats.brick.clone()));
-  rail.position.set(railX, 0.525, -3); rail.castShadow = rail.receiveShadow = true;
-  phys.addStaticBox(0.075, 0.525, (cz1 - cz0 - 6) / 2, rail.position);
-  const cap = add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, cz1 - cz0 - 6), mats.green)); cap.position.set(railX, 1.07, -3);
-  for (let z = cz0 + 1; z < cz1 - 6; z += 3) {
-    const p = add(new THREE.Mesh(new THREE.BoxGeometry(0.25, H, 0.25), mats.wall)); p.position.set(railX, H / 2, z);
-    phys.addStaticBox(0.125, H / 2, 0.125, p.position);
-  }
-  // other classroom walls along the corridor beyond our room
-  for (const [a, b] of [[cz0, -hd - 0.2], [hd + 0.2, cz1]]) {
-    const m = add(new THREE.Mesh(new THREE.BoxGeometry(0.2, H, b - a), mats.wall)); m.position.set(hw + 0.1, H / 2, (a + b) / 2);
-    phys.addStaticBox(0.1, H / 2, (b - a) / 2, m.position);
-  }
-  // corridor end wall at z = cz0
-  const endw = add(new THREE.Mesh(new THREE.BoxGeometry(cw, H, 0.2), mats.wall)); endw.position.set(hw + 0.1 + cw / 2, H / 2, cz0);
-  phys.addStaticBox(cw / 2, H / 2, 0.1, endw.position);
-  // drinking fountain + bench in the corridor
-  {
-    const g = new THREE.Group(); g.add(box(0.5, 1.0, 0.4, std(0xc9ced3, { metalness: .5, roughness: .3 }), 0, 0.5, 0));
-    g.position.set(railX - 0.35, 0, -9); phys.addProp(g, { mass: 40, kind: 'fountain', name: '飲水機' });
-    const bench = new THREE.Group(); bench.add(box(1.4, 0.05, 0.35, mats.cabinet, 0, 0.45, 0));
-    for (const x of [-0.6, 0.6]) bench.add(box(0.05, 0.43, 0.3, mats.black, x, 0.215, 0));
-    bench.position.set(railX - 0.35, 0, 7.5); bench.rotation.y = Math.PI / 2;
-    phys.addProp(bench, { mass: 15, kind: 'bench', name: '長椅', breakable: 8, hp: 2 });
-  }
-  // the campus outside (gate, palm avenue, 向陽樓 shell, 勵志樓) lives in campus.js
-  buildCampus(scene, phys, mats, info);
-  // basketball stuff to knock around
-  for (let i = 0; i < 5; i++) makeBall(phys, new THREE.Vector3(90 + (i % 2) * 8 + i * 0.3, 0.05, [-44.7, -44, -34, -33.4, -24][i]));
+// drinking fountain + bench in the corridor
+function corridorThings(phys, mats) {
+  const railX = 7.2, g = new THREE.Group(); g.add(box(0.5, 1.0, 0.4, std(0xc9ced3, { metalness: .5, roughness: .3 }), 0, 0.5, 0));
+  g.position.set(railX - 0.35, 0, -9); phys.addProp(g, { mass: 40, kind: 'fountain', name: '飲水機' });
+  const bench = new THREE.Group(); bench.add(box(1.4, 0.05, 0.35, mats.cabinet, 0, 0.45, 0));
+  for (const x of [-0.6, 0.6]) bench.add(box(0.05, 0.43, 0.3, mats.black, x, 0.215, 0));
+  bench.position.set(railX - 0.35, 0, 7.5); bench.rotation.y = Math.PI / 2;
+  phys.addProp(bench, { mass: 15, kind: 'bench', name: '長椅', breakable: 8, hp: 2 });
 }
 export function makeBroom(phys, pos, head = box(0.32, 0.2, 0.06, std(0xd9c26a), 0, 0.93, 0), name = '掃把', damage = 16) {
   const g = new THREE.Group();

@@ -2,6 +2,7 @@
 // straighten up other people's in the break, and 總務處 replaces what was smashed.
 import * as THREE from 'three';
 import { RAPIER, G_HELD, G_GHOST } from './physics.js';
+import { ROOM } from './classroom.js';
 
 const up = new THREE.Vector3(), fw = new THREE.Vector3(), q = new THREE.Quaternion();
 
@@ -18,7 +19,7 @@ export class Furniture {
   // standing on its feet, where it belongs
   ok(p, tol = 0.34) {
     if (p.broken || p.held && !p.sitter || !p.place) return false; const t = p.body.translation(), h = this.home(p);
-    return this.upright(p) && Math.abs(t.y) < 0.12 && Math.hypot(t.x - h.x, t.z - h.z) < tol && Math.abs(Math.atan2(Math.sin(this.yaw(p) - h.yaw), Math.cos(this.yaw(p) - h.yaw))) < 0.7;
+    return this.upright(p) && Math.abs(t.y - ROOM.Y) < 0.12 && Math.hypot(t.x - h.x, t.z - h.z) < tol && Math.abs(Math.atan2(Math.sin(this.yaw(p) - h.yaw), Math.cos(this.yaw(p) - h.yaw))) < 0.7;
   }
   seatOk(s) { return !s.chair.broken && this.ok(s.chair) && (s.desk.broken || this.ok(s.desk, 0.3)); }
   // something lies about within reach: then even a strolling player pushes things aside
@@ -40,7 +41,7 @@ export class Furniture {
   put(p) {
     const t = p.body.translation(), r = p.body.rotation(), h = this.home(p); p.placing = true; p.held = false; p.holder = null; p.thrown = 0; p.kicked = 0;
     p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); for (const pt of p.parts) pt.col.setCollisionGroups(G_HELD);
-    this.moving.push({ p, t: 0, a: new THREE.Vector3(t.x, t.y, t.z), b: new THREE.Vector3(h.x, 0.005, h.z), qa: new THREE.Quaternion(r.x, r.y, r.z, r.w), qb: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.yaw) });
+    this.moving.push({ p, t: 0, a: new THREE.Vector3(t.x, t.y, t.z), b: new THREE.Vector3(h.x, ROOM.Y + 0.005, h.z), qa: new THREE.Quaternion(r.x, r.y, r.z, r.w), qb: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.yaw) });
   }
   update(dt) {
     for (let i = this.moving.length - 1; i >= 0; i--) {
@@ -55,7 +56,7 @@ export class Furniture {
   }
   // 總務處: new furniture for whatever was smashed. Returns how many
   restock() {
-    let n = 0; for (const s of this.game.room.seats) for (const k of ['desk', 'chair']) if (s[k].broken) { const h = s[k + 'Home']; s[k] = this.game.room.make[k](new THREE.Vector3(h.x, 0, h.z), h.yaw); s[k].place = { seat: s, k }; n++; }
+    let n = 0; for (const s of this.game.room.seats) for (const k of ['desk', 'chair']) if (s[k].broken) { const h = s[k + 'Home']; s[k] = this.game.room.make[k](new THREE.Vector3(h.x, ROOM.Y, h.z), h.yaw); s[k].place = { seat: s, k }; n++; }
     return n;
   }
 }

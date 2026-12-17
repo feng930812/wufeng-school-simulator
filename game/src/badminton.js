@@ -93,7 +93,7 @@ export class Match {
     }
     best ||= { x: this.land.x, z: this.land.z, y: 0.5, t: this.land.t };
     const speed = this.v.length(), out = !this.inCourt(this.land);
-    const sk = this.sides[i].brain.skill || 0;                         // 0 志明, 2 賴品橫, 3 徐武熊
+    const sk = this.sides[i].brain.skill || 0;                         // 0 志明, 2 賴品橫, 3 許武熊
     best.miss = Math.random() < ((this.ambient ? 0.07 : 0.1) + Math.max(0, speed - 22) * 0.012 + this.rally * 0.006) * [1, 0.7, 0.42, 0.3][sk];
     best.leave = out && Math.random() < 0.75;      // good eye: lets it drop
     best.left = best.t; this.plan[i] = best;

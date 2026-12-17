@@ -329,7 +329,7 @@ export class Character {
     const wasGrounded = this.grounded;
     this.grounded = this.cc.computedGrounded();
     if (this.grounded) this.vy = Math.max(this.vy, -1);
-    if (t.y < -5) this.body.setTranslation({ x: 0, y: 2, z: 4 }, true);
+    if (t.y < -5) this.body.setTranslation({ x: 0, y: 12.8, z: 4 }, true);
 
     // animation selection for locomotion
     if (this.state === 'free') {
@@ -594,7 +594,7 @@ export class Character {
     const yaw = fw.lengthSq() > 1e-4 ? Math.atan2(fw.x, fw.z) : 0;
     const up = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     const t0 = prop.body.translation();
-    prop.body.setTranslation({ x: t0.x, y: 0.0, z: t0.z }, true); prop.body.setRotation(up, true);
+    prop.body.setTranslation({ x: t0.x, y: Math.round(t0.y / 3.6) * 3.6, z: t0.z }, true); prop.body.setRotation(up, true);
     prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true); prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     const t = prop.body.translation(), r = prop.body.rotation();
     const q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
